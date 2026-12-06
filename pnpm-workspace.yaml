@@ -1,0 +1,10 @@
+packages:
+  - 'backend'
+  - 'guest'
+  - 'staff'
+
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - '@tailwindcss/oxide'
+  - unrs-resolver
