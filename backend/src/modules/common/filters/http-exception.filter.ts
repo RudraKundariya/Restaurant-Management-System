@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Response } from 'express';
 
 const STATUS_CODE_MAP: Record<number, string> = {
@@ -49,6 +50,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
             typeof body.code === 'string' ? body.code : (STATUS_CODE_MAP[status] ?? 'HTTP_ERROR');
           message = typeof body.message === 'string' ? body.message : exception.message;
         }
+      }
+    } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      if (exception.code === 'P2002') {
+        status = HttpStatus.CONFLICT;
+        code = 'CONFLICT';
+        message = 'A record with the same unique value already exists';
+      } else if (exception.code === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        code = 'NOT_FOUND';
+        message = 'Requested record was not found';
+      } else if (exception.code === 'P2003') {
+        status = HttpStatus.BAD_REQUEST;
+        code = 'INVALID_REFERENCE';
+        message = 'Referenced record does not exist';
+      } else {
+        this.logger.error(`Prisma error ${exception.code}: ${exception.message}`, exception.stack);
       }
     } else if (exception instanceof Error) {
       this.logger.error(exception.message, exception.stack);
