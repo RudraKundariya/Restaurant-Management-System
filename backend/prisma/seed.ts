@@ -1,4 +1,4 @@
-import { PrismaClient, TableStatus, UserRole } from '@prisma/client';
+import { Prisma, PrismaClient, TableStatus, UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 
@@ -180,10 +180,254 @@ async function main() {
     });
   }
 
+  // Starter Menu (Day 5: Categories, items, variants, modifier groups & modifiers)
+  const categoryNames = ['Starters', 'Main Course', 'Breads', 'Beverages'];
+  const categoriesByName = new Map<string, string>();
+  for (let i = 0; i < categoryNames.length; i++) {
+    const category = await prisma.menuCategory.upsert({
+      where: { restaurantId_name: { restaurantId: restaurant.id, name: categoryNames[i] } },
+      update: {},
+      create: {
+        restaurantId: restaurant.id,
+        name: categoryNames[i],
+        sortOrder: i + 1,
+      },
+    });
+    categoriesByName.set(category.name, category.id);
+  }
+
+  const starterItems: Array<{
+    category: string;
+    name: string;
+    description: string;
+    price: number;
+    taxRate: number;
+    isVeg: boolean;
+    prepTimeMin: number;
+    tags: string[];
+    sortOrder: number;
+    variants?: Array<{ name: string; price: number }>;
+    modifierGroups?: Array<{
+      name: string;
+      minSelect: number;
+      maxSelect: number;
+      modifiers: Array<{ name: string; priceDelta: number }>;
+    }>;
+  }> = [
+    {
+      category: 'Starters',
+      name: 'Paneer Tikka',
+      description: 'Char-grilled cottage cheese cubes marinated in spiced yogurt.',
+      price: 260,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 15,
+      tags: ['bestseller', 'tandoor'],
+      sortOrder: 1,
+      variants: [
+        { name: 'Half (4 pcs)', price: 160 },
+        { name: 'Full (8 pcs)', price: 260 },
+      ],
+      modifierGroups: [
+        {
+          name: 'Spice level',
+          minSelect: 1,
+          maxSelect: 1,
+          modifiers: [
+            { name: 'Mild', priceDelta: 0 },
+            { name: 'Medium', priceDelta: 0 },
+            { name: 'Spicy', priceDelta: 0 },
+          ],
+        },
+      ],
+    },
+    {
+      category: 'Starters',
+      name: 'Chicken 65',
+      description: 'Crispy spiced chicken tossed with curry leaves and green chillies.',
+      price: 280,
+      taxRate: 5,
+      isVeg: false,
+      prepTimeMin: 14,
+      tags: ['spicy'],
+      sortOrder: 2,
+    },
+    {
+      category: 'Main Course',
+      name: 'Dal Makhani',
+      description: 'Slow-cooked black lentils finished with cream and cultured butter.',
+      price: 220,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 18,
+      tags: ['bestseller'],
+      sortOrder: 1,
+      variants: [
+        { name: 'Half', price: 140 },
+        { name: 'Full', price: 220 },
+      ],
+      modifierGroups: [
+        {
+          name: 'Extras',
+          minSelect: 0,
+          maxSelect: 2,
+          modifiers: [
+            { name: 'Extra butter', priceDelta: 30 },
+            { name: 'Extra cream', priceDelta: 25 },
+          ],
+        },
+      ],
+    },
+    {
+      category: 'Main Course',
+      name: 'Chicken Biryani',
+      description: 'Aromatic basmati rice layered with marinated chicken and saffron.',
+      price: 310,
+      taxRate: 5,
+      isVeg: false,
+      prepTimeMin: 20,
+      tags: ['bestseller'],
+      sortOrder: 2,
+      modifierGroups: [
+        {
+          name: 'Add-ons',
+          minSelect: 0,
+          maxSelect: 2,
+          modifiers: [
+            { name: 'Extra raita', priceDelta: 40 },
+            { name: 'Boiled egg', priceDelta: 25 },
+          ],
+        },
+      ],
+    },
+    {
+      category: 'Breads',
+      name: 'Butter Naan',
+      description: 'Soft tandoori flatbread brushed with melted butter.',
+      price: 50,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 6,
+      tags: [],
+      sortOrder: 1,
+    },
+    {
+      category: 'Breads',
+      name: 'Garlic Naan',
+      description: 'Tandoori naan topped with roasted garlic and coriander.',
+      price: 65,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 7,
+      tags: ['bestseller'],
+      sortOrder: 2,
+    },
+    {
+      category: 'Beverages',
+      name: 'Masala Chaas',
+      description: 'Chilled spiced buttermilk with roasted cumin and mint.',
+      price: 60,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 4,
+      tags: ['cooling'],
+      sortOrder: 1,
+    },
+    {
+      category: 'Beverages',
+      name: 'Fresh Lime Soda',
+      description: 'Refreshing lime fizz served sweet, salted, or mixed.',
+      price: 75,
+      taxRate: 5,
+      isVeg: true,
+      prepTimeMin: 4,
+      tags: [],
+      sortOrder: 2,
+      modifierGroups: [
+        {
+          name: 'Preference',
+          minSelect: 1,
+          maxSelect: 1,
+          modifiers: [
+            { name: 'Sweet', priceDelta: 0 },
+            { name: 'Salted', priceDelta: 0 },
+            { name: 'Sweet & Salted', priceDelta: 0 },
+          ],
+        },
+      ],
+    },
+  ];
+
+  for (const itemDef of starterItems) {
+    const existingItem = await prisma.menuItem.findUnique({
+      where: { restaurantId_name: { restaurantId: restaurant.id, name: itemDef.name } },
+      select: { id: true },
+    });
+
+    if (existingItem) {
+      continue;
+    }
+
+    const categoryId = categoriesByName.get(itemDef.category);
+    if (!categoryId) {
+      continue;
+    }
+
+    await prisma.menuItem.create({
+      data: {
+        restaurantId: restaurant.id,
+        categoryId,
+        name: itemDef.name,
+        description: itemDef.description,
+        price: new Prisma.Decimal(itemDef.price),
+        taxRate: new Prisma.Decimal(itemDef.taxRate),
+        isVeg: itemDef.isVeg,
+        prepTimeMin: itemDef.prepTimeMin,
+        tags: itemDef.tags,
+        sortOrder: itemDef.sortOrder,
+        ...(itemDef.variants
+          ? {
+              variants: {
+                create: itemDef.variants.map((v, idx) => ({
+                  restaurantId: restaurant.id,
+                  name: v.name,
+                  price: new Prisma.Decimal(v.price),
+                  sortOrder: idx + 1,
+                })),
+              },
+            }
+          : {}),
+        ...(itemDef.modifierGroups
+          ? {
+              modifierGroups: {
+                create: itemDef.modifierGroups.map((mg, mgIdx) => ({
+                  restaurantId: restaurant.id,
+                  name: mg.name,
+                  minSelect: mg.minSelect,
+                  maxSelect: mg.maxSelect,
+                  sortOrder: mgIdx + 1,
+                  modifiers: {
+                    create: mg.modifiers.map((m, mIdx) => ({
+                      restaurantId: restaurant.id,
+                      name: m.name,
+                      priceDelta: new Prisma.Decimal(m.priceDelta),
+                      sortOrder: mIdx + 1,
+                    })),
+                  },
+                })),
+              },
+            }
+          : {}),
+      },
+    });
+  }
+
   console.log({
     restaurant: restaurant.name,
     floors: [indoorFloor.name, terraceFloor.name],
     tablesCount: tableDefinitions.length,
+    menuCategories: categoryNames.length,
+    menuItemsSeeded: starterItems.length,
     staff: [owner.role, manager.role, waiter.role, kitchen.role, cleaner.role],
   });
 }
