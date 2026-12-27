@@ -1,16 +1,88 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AppShell } from './components/layout/AppShell';
+import { canAccessRoute, getDefaultRouteForRole, getRouteByPath } from './config/routes';
+import { useAuth } from './context/AuthContext';
+import { AccessDeniedPage } from './pages/AccessDeniedPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
+import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
+
+function readPathname(): string {
+  const path = window.location.pathname;
+  if (!path || path === '/' || path === '/login') {
+    return '/';
+  }
+  return path.replace(/\/+$/, '');
+}
+
 export function App() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
-      <div className="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-8 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-widest text-neutral-500">
-          SRMS · Staff &amp; Admin
-        </p>
-        <h1 className="mt-2 text-2xl font-bold text-neutral-950">Operations Console</h1>
-        <p className="mt-3 text-sm text-neutral-600">
-          Monochrome staff &amp; admin shell ready for Day 6 UI implementation.
-        </p>
+  const { user, isLoading } = useAuth();
+  const [pathname, setPathname] = useState<string>(readPathname);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const navigate = useCallback((nextPath: string, replace = false) => {
+    if (replace) {
+      window.history.replaceState({}, '', nextPath);
+    } else if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setPathname(readPathname());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Redirect authenticated users off "/" or "/login" to their role's home route
+  useEffect(() => {
+    if (!user) return;
+    if (pathname === '/' || pathname === '/login') {
+      navigate(getDefaultRouteForRole(user.role), true);
+    }
+  }, [user, pathname, navigate]);
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+        Loading workspace...
       </div>
-    </main>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
+
+  const effectivePath =
+    pathname === '/' || pathname === '/login' ? getDefaultRouteForRole(user.role) : pathname;
+  const route = getRouteByPath(effectivePath);
+  const allowed = route ? canAccessRoute(user.role, effectivePath) : false;
+
+  const pageTitle = route ? route.label : 'Restricted';
+
+  return (
+    <AppShell
+      user={user}
+      pageTitle={pageTitle}
+      currentPath={effectivePath}
+      onNavigate={(p) => navigate(p)}
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+    >
+      {!route || !allowed ? (
+        <AccessDeniedPage
+          role={user.role}
+          attemptedPath={effectivePath}
+          onGoHome={() => navigate(getDefaultRouteForRole(user.role), true)}
+        />
+      ) : route.path === '/dashboard' ? (
+        <DashboardPage user={user} searchQuery={searchQuery} onNavigate={(p) => navigate(p)} />
+      ) : (
+        <ModulePlaceholderPage route={route} />
+      )}
+    </AppShell>
   );
 }
 

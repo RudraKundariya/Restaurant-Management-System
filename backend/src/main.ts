@@ -2,7 +2,6 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import * as express from 'express';
 import { resolve } from 'path';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './modules/common/filters/http-exception.filter';
@@ -24,14 +23,12 @@ async function bootstrap() {
   const uploadsRoot = process.env.UPLOADS_DIR?.trim()
     ? resolve(process.env.UPLOADS_DIR.trim())
     : resolve(process.cwd(), 'uploads');
-  app.use(
-    '/uploads',
-    express.static(uploadsRoot, {
-      setHeaders: (res) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-      },
-    }),
-  );
+  app.useStaticAssets(uploadsRoot, {
+    prefix: '/uploads/',
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
+  });
 
   const corsOrigins = process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim())
