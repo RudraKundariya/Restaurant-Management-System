@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint-build-test:
+    name: Lint, Typecheck, Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.18.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @srms/backend prisma:generate
+
+      - name: Lint all workspaces
+        run: pnpm -r lint
+
+      - name: Typecheck all workspaces
+        run: pnpm -r typecheck
+
+      - name: Build all workspaces
+        run: pnpm -r build
+
+      - name: Run backend unit tests
+        run: pnpm --filter @srms/backend test
+
+  backend-e2e:
+    name: Backend E2E Tests (PostgreSQL 15)
+    runs-on: ubuntu-latest
+    needs: lint-build-test
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: srms
+          POSTGRES_PASSWORD: srms_ci_password
+          POSTGRES_DB: srms_ci_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U srms -d srms_ci_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://srms:srms_ci_password@localhost:5432/srms_ci_db?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-replace-in-production-0001
+      JWT_REFRESH_SECRET: ci-refresh-secret-replace-in-production-0002
+      GUEST_SESSION_SECRET: ci-guest-secret-replace-in-production-0003
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.18.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @srms/backend prisma:generate
+
+      - name: Apply migrations
+        working-directory: backend
+        run: pnpm exec prisma migrate deploy
+
+      - name: Seed demo database
+        run: pnpm --filter @srms/backend prisma:seed
+
+      - name: Run backend e2e tests
+        run: pnpm --filter @srms/backend test:e2e --runInBand
