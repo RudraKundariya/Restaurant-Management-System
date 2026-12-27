@@ -64,6 +64,7 @@ model Restaurant {
   users          User[]
   staffShifts    StaffShift[]
   tableStatusLog TableStatusLog[]
+  refreshTokens  RefreshToken[]
 
   @@map("restaurants")
 }
@@ -76,14 +77,17 @@ model User {
   phone        String?   @db.VarChar(20)
   passwordHash String?   @map("password_hash")
   pinHash      String?   @map("pin_hash")
-  role         UserRole
-  isActive     Boolean   @default(true) @map("is_active")
-  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  role                UserRole
+  isActive            Boolean   @default(true) @map("is_active")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts") @db.SmallInt
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant     Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   shifts         StaffShift[]
-  assignedTables Table[]      @relation("AssignedWaiter")
+  assignedTables Table[]        @relation("AssignedWaiter")
+  refreshTokens  RefreshToken[]
 
   @@unique([restaurantId, email])
   @@index([restaurantId, role, isActive])
@@ -166,5 +170,30 @@ model TableStatusLog {
 
   @@index([restaurantId, tableId, createdAt])
   @@map("table_status_log")
+}
+
+// =============================================================================
+// Auth Tokens (Day 3 - Refresh token rotation & reuse detection)
+// =============================================================================
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  restaurantId String    @map("restaurant_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  ipAddress    String?   @map("ip_address") @db.VarChar(64)
+  userAgent    String?   @map("user_agent") @db.VarChar(255)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, userId, revokedAt])
+  @@index([familyId])
+  @@map("refresh_tokens")
 }
 
