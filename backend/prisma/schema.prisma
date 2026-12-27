@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// Enumerations (SRMS-04)
+// =============================================================================
+
+enum UserRole {
+  OWNER
+  MANAGER
+  WAITER
+  KITCHEN
+  CLEANER
+
+  @@map("user_role")
+}
+
+enum TableStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  PAYMENT_PENDING
+  NEEDS_CLEANING
+  CLEANING_IN_PROGRESS
+  OUT_OF_SERVICE
+
+  @@map("table_status")
+}
+
+enum ActorType {
+  CUSTOMER
+  STAFF
+  SYSTEM
+  AI
+
+  @@map("actor_type")
+}
+
+// =============================================================================
+// Core Tables (Day 2 - Multi-tenant via restaurant_id)
+// =============================================================================
+
+model Restaurant {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(150)
+  slug            String   @unique @db.VarChar(80)
+  address         String?
+  phone           String?  @db.VarChar(20)
+  gstin           String?  @db.VarChar(15)
+  currency        String   @default("INR") @db.Char(3)
+  timezone        String   @default("Asia/Kolkata") @db.VarChar(50)
+  settings        Json     @default("{}") @db.JsonB
+  googleReviewUrl String?  @map("google_review_url")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  floors         Floor[]
+  tables         Table[]
+  users          User[]
+  staffShifts    StaffShift[]
+  tableStatusLog TableStatusLog[]
+
+  @@map("restaurants")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  restaurantId String    @map("restaurant_id") @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String?   @db.VarChar(160)
+  phone        String?   @db.VarChar(20)
+  passwordHash String?   @map("password_hash")
+  pinHash      String?   @map("pin_hash")
+  role         UserRole
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  shifts         StaffShift[]
+  assignedTables Table[]      @relation("AssignedWaiter")
+
+  @@unique([restaurantId, email])
+  @@index([restaurantId, role, isActive])
+  @@map("users")
+}
+
+model StaffShift {
+  id               String   @id @default(uuid()) @db.Uuid
+  restaurantId     String   @map("restaurant_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  floorId          String?  @map("floor_id") @db.Uuid
+  assignedTableIds String[] @default([]) @map("assigned_table_ids") @db.Uuid
+  startsAt         DateTime @map("starts_at") @db.Timestamptz
+  endsAt           DateTime @map("ends_at") @db.Timestamptz
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  floor      Floor?     @relation(fields: [floorId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, userId, startsAt])
+  @@map("staff_shifts")
+}
+
+model Floor {
+  id           String @id @default(uuid()) @db.Uuid
+  restaurantId String @map("restaurant_id") @db.Uuid
+  name         String @db.VarChar(80)
+  sortOrder    Int    @default(0) @map("sort_order")
+
+  restaurant  Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tables      Table[]
+  staffShifts StaffShift[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId, sortOrder])
+  @@map("floors")
+}
+
+model Table {
+  id               String      @id @default(uuid()) @db.Uuid
+  restaurantId     String      @map("restaurant_id") @db.Uuid
+  floorId          String      @map("floor_id") @db.Uuid
+  label            String      @db.VarChar(20)
+  capacity         Int         @db.SmallInt
+  shape            String      @default("square") @db.VarChar(12)
+  posX             Decimal     @default(0) @map("pos_x") @db.Decimal(8, 2)
+  posY             Decimal     @default(0) @map("pos_y") @db.Decimal(8, 2)
+  width            Decimal     @default(100) @db.Decimal(8, 2)
+  height           Decimal     @default(100) @db.Decimal(8, 2)
+  status           TableStatus @default(AVAILABLE)
+  statusChangedAt  DateTime    @default(now()) @map("status_changed_at") @db.Timestamptz
+  currentSessionId String?     @map("current_session_id") @db.Uuid
+  qrToken          String      @unique @map("qr_token") @db.VarChar(64)
+  assignedWaiterId String?     @map("assigned_waiter_id") @db.Uuid
+  isActive         Boolean     @default(true) @map("is_active")
+
+  restaurant     Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  floor          Floor            @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  assignedWaiter User?            @relation("AssignedWaiter", fields: [assignedWaiterId], references: [id], onDelete: SetNull)
+  statusLogs     TableStatusLog[]
+
+  @@unique([restaurantId, label])
+  @@index([restaurantId, floorId, status])
+  @@map("tables")
+}
+
+model TableStatusLog {
+  id           BigInt      @id @default(autoincrement())
+  restaurantId String      @map("restaurant_id") @db.Uuid
+  tableId      String      @map("table_id") @db.Uuid
+  fromStatus   TableStatus @map("from_status")
+  toStatus     TableStatus @map("to_status")
+  reason       String      @db.VarChar(80)
+  actorType    ActorType   @map("actor_type")
+  actorId      String?     @map("actor_id") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table      Table      @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, tableId, createdAt])
+  @@map("table_status_log")
+}
+
