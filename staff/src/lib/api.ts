@@ -4,6 +4,24 @@ const API_BASE_URL =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ??
   'http://localhost:4000/api/v1';
 
+const API_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE_URL).origin;
+  } catch {
+    return API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+  }
+})();
+
+export function resolveAssetUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${API_ORIGIN}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
 const ACCESS_TOKEN_KEY = 'srms_access_token';
 const REFRESH_TOKEN_KEY = 'srms_refresh_token';
 

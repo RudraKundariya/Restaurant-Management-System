@@ -206,3 +206,116 @@ export function DownloadIcon({ className = 'h-4 w-4' }: IconProps) {
     </svg>
   );
 }
+
+export function GripVerticalIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="9" cy="5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="19" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="19" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function EditIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+export function TrashIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 6h18" />
+      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+    </svg>
+  );
+}
+
+export function RotateCcwIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+export function UploadIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m17 8-5-5-5 5M12 3v12" />
+    </svg>
+  );
+}
+
+export function ImageIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+      <circle cx="9" cy="9" r="2" />
+      <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+    </svg>
+  );
+}
+
+export function ChevronUpIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="m18 15-6-6-6 6" />
+    </svg>
+  );
+}
+
+export function ChevronDownIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function ClockIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+    </svg>
+  );
+}
+
+export function DietMark({
+  isVeg,
+  className = 'h-3.5 w-3.5',
+}: {
+  isVeg: boolean;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={`shrink-0 ${className}`}>
+      <rect x="1" y="1" width="14" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+      {isVeg ? (
+        <circle cx="8" cy="8" r="3.2" fill="currentColor" />
+      ) : (
+        <polygon points="8,4.2 12,11.4 4,11.4" fill="currentColor" />
+      )}
+    </svg>
+  );
+}

@@ -51,9 +51,9 @@ export function Modal({
         onClick={onClose}
       />
       <div
-        className={`relative z-10 w-full ${maxWidthClass} rounded-2xl border border-neutral-200 bg-white shadow-xl dark:border-neutral-800 dark:bg-neutral-900`}
+        className={`relative z-10 flex max-h-[90vh] w-full flex-col ${maxWidthClass} rounded-2xl border border-neutral-200 bg-white shadow-xl dark:border-neutral-800 dark:bg-neutral-900`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-100 px-5 py-4 dark:border-neutral-800">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-neutral-100 px-5 py-4 dark:border-neutral-800">
           <div>
             <h2
               id="srms-modal-title"
@@ -74,9 +74,9 @@ export function Modal({
             <CloseIcon />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-neutral-100 px-5 py-3 dark:border-neutral-800">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-100 px-5 py-3 dark:border-neutral-800">
             {footer}
           </div>
         ) : null}

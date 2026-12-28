@@ -61,7 +61,7 @@ export const APP_ROUTES: AppRoute[] = [
     icon: 'menu',
     allowedRoles: ['OWNER', 'MANAGER'],
     description: 'Categories, items, variants, modifier groups, and availability toggles.',
-    targetDay: 'Day 8',
+    targetDay: 'Day 8 (Live)',
   },
   {
     path: '/inventory',

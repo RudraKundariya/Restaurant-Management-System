@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
+import { MenuPage } from './pages/MenuPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
 
 function readPathname(): string {
@@ -79,6 +80,8 @@ export function App() {
         />
       ) : route.path === '/dashboard' ? (
         <DashboardPage user={user} searchQuery={searchQuery} onNavigate={(p) => navigate(p)} />
+      ) : route.path === '/menu' ? (
+        <MenuPage searchQuery={searchQuery} onSearchChange={setSearchQuery} />
       ) : (
         <ModulePlaceholderPage route={route} />
       )}
