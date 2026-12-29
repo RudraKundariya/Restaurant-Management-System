@@ -1,20 +1,23 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Table } from '@prisma/client';
-import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateFloorDto } from './dto/create-floor.dto';
 import { CreateTableDto } from './dto/create-table.dto';
 import { UpdateFloorDto } from './dto/update-floor.dto';
 import { UpdateTableDto } from './dto/update-table.dto';
-
-function generateQrToken(): string {
-  return randomBytes(16).toString('hex');
-}
+import {
+  buildQrDeepLink,
+  generateSecureQrToken,
+  isValidQrTokenFormat,
+  QrService,
+  QrSheetLayout,
+} from './qr.service';
 
 function serializeTable(table: Table, includeQrToken: boolean) {
   const base = {
@@ -44,7 +47,10 @@ function serializeTable(table: Table, includeQrToken: boolean) {
 
 @Injectable()
 export class TablesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly qrService: QrService,
+  ) {}
 
   // ===========================================================================
   // Floors CRUD
@@ -260,7 +266,7 @@ export class TablesService {
         posY: new Prisma.Decimal(dto.posY ?? 0),
         width: new Prisma.Decimal(dto.width ?? 100),
         height: new Prisma.Decimal(dto.height ?? 100),
-        qrToken: generateQrToken(),
+        qrToken: generateSecureQrToken(),
         assignedWaiterId: dto.assignedWaiterId ?? null,
       },
     });
@@ -323,6 +329,193 @@ export class TablesService {
     return {
       deactivated: true,
       table: serializeTable(updated, true),
+    };
+  }
+
+  // ===========================================================================
+  // QR Tokens, Deep Links, Public Lookup & Printable PDF Sheets (Day 10)
+  // ===========================================================================
+
+  async getTableQr(restaurantId: string, tableId: string, requestedBaseUrl?: string) {
+    await this.assertTableBelongsToTenant(tableId, restaurantId);
+
+    const table = await this.prisma.table.findFirstOrThrow({
+      where: { id: tableId, restaurantId },
+      include: { floor: { select: { name: true } } },
+    });
+
+    const baseUrl = this.qrService.resolveGuestBaseUrl(requestedBaseUrl);
+    const deepLink = buildQrDeepLink(baseUrl, table.qrToken);
+    const qrSvg = await this.qrService.renderQrSvg(deepLink);
+
+    return {
+      tableId: table.id,
+      label: table.label,
+      floorName: table.floor.name,
+      capacity: table.capacity,
+      status: table.status,
+      isActive: table.isActive,
+      qrToken: table.qrToken,
+      deepLink,
+      qrSvg,
+    };
+  }
+
+  async rotateTableQrToken(restaurantId: string, tableId: string, requestedBaseUrl?: string) {
+    await this.assertTableBelongsToTenant(tableId, restaurantId);
+
+    const baseUrl = this.qrService.resolveGuestBaseUrl(requestedBaseUrl);
+    const updated = await this.prisma.table.update({
+      where: { id: tableId },
+      data: { qrToken: generateSecureQrToken() },
+      include: { floor: { select: { name: true } } },
+    });
+
+    const deepLink = buildQrDeepLink(baseUrl, updated.qrToken);
+    const qrSvg = await this.qrService.renderQrSvg(deepLink);
+
+    return {
+      table: serializeTable(updated, true),
+      floorName: updated.floor.name,
+      deepLink,
+      qrSvg,
+    };
+  }
+
+  async generateQrSheetPdf(
+    restaurantId: string,
+    options: {
+      floorId?: string;
+      tableIds?: string[];
+      layout?: QrSheetLayout;
+      baseUrl?: string;
+    },
+  ): Promise<{ filename: string; buffer: Buffer }> {
+    if (options.floorId) {
+      await this.assertFloorBelongsToTenant(options.floorId, restaurantId);
+    }
+
+    if (options.tableIds && options.tableIds.length > 0) {
+      const uniqueIds = Array.from(new Set(options.tableIds));
+      const found = await this.prisma.table.findMany({
+        where: { id: { in: uniqueIds } },
+        select: { id: true, restaurantId: true },
+      });
+      if (found.length !== uniqueIds.length) {
+        throw new NotFoundException({
+          code: 'TABLE_NOT_FOUND',
+          message: 'One or more requested tables were not found',
+        });
+      }
+      if (found.some((t) => t.restaurantId !== restaurantId)) {
+        throw new ForbiddenException({
+          code: 'CROSS_TENANT_ACCESS',
+          message: 'Access denied: one or more tables belong to another restaurant',
+        });
+      }
+    }
+
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { name: true, slug: true },
+    });
+
+    if (!restaurant) {
+      throw new NotFoundException({
+        code: 'RESTAURANT_NOT_FOUND',
+        message: 'Restaurant not found',
+      });
+    }
+
+    const tables = await this.prisma.table.findMany({
+      where: {
+        restaurantId,
+        isActive: true,
+        ...(options.floorId ? { floorId: options.floorId } : {}),
+        ...(options.tableIds && options.tableIds.length > 0
+          ? { id: { in: Array.from(new Set(options.tableIds)) } }
+          : {}),
+      },
+      include: {
+        floor: { select: { name: true, sortOrder: true } },
+      },
+      orderBy: [{ floor: { sortOrder: 'asc' } }, { label: 'asc' }],
+    });
+
+    if (tables.length === 0) {
+      throw new BadRequestException({
+        code: 'NO_TABLES_SELECTED',
+        message: 'No active tables match the selected QR sheet filter',
+      });
+    }
+
+    const layout: QrSheetLayout = options.layout === 'single' ? 'single' : 'grid';
+    const baseUrl = this.qrService.resolveGuestBaseUrl(options.baseUrl);
+    const buffer = await this.qrService.buildQrSheetPdf({
+      restaurantName: restaurant.name,
+      baseUrl,
+      layout,
+      tables: tables.map((t) => ({
+        id: t.id,
+        label: t.label,
+        floorName: t.floor.name,
+        capacity: t.capacity,
+        qrToken: t.qrToken,
+      })),
+    });
+
+    const scopeSuffix =
+      tables.length === 1
+        ? tables[0].label.toLowerCase().replace(/[^a-z0-9-]/g, '')
+        : options.floorId
+          ? tables[0].floor.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')
+          : 'all-tables';
+    const safeSlug = restaurant.slug.replace(/[^a-z0-9-]/g, '') || 'srms';
+    const filename = `${safeSlug}-qr-${scopeSuffix}.pdf`;
+
+    return { filename, buffer };
+  }
+
+  async resolveTableByQrToken(token: string) {
+    const trimmed = token.trim();
+    if (!isValidQrTokenFormat(trimmed)) {
+      throw new NotFoundException({
+        code: 'INVALID_QR_TOKEN',
+        message: 'This QR code is invalid or no longer active',
+      });
+    }
+
+    const table = await this.prisma.table.findUnique({
+      where: { qrToken: trimmed },
+      include: {
+        floor: { select: { name: true } },
+        restaurant: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            currency: true,
+          },
+        },
+      },
+    });
+
+    if (!table || !table.isActive) {
+      throw new NotFoundException({
+        code: 'INVALID_QR_TOKEN',
+        message: 'This QR code is invalid or no longer active',
+      });
+    }
+
+    return {
+      table: {
+        id: table.id,
+        label: table.label,
+        capacity: table.capacity,
+        status: table.status,
+        floorName: table.floor.name,
+      },
+      restaurant: table.restaurant,
     };
   }
 

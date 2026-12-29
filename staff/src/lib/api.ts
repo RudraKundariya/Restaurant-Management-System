@@ -169,3 +169,41 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   return (await response.json()) as T;
 }
+
+function extractFilename(contentDisposition: string | null): string | null {
+  if (!contentDisposition) return null;
+  const match = contentDisposition.match(/filename="?([^";]+)"?/i);
+  return match ? match[1] : null;
+}
+
+export async function apiFetchBlob(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const buildHeaders = (token: string | null) => {
+    const headers = new Headers();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    return headers;
+  };
+
+  let response = await fetch(`${API_BASE_URL}${path}`, {
+    headers: buildHeaders(getStoredAccessToken()),
+  });
+
+  if (response.status === 401) {
+    const nextToken = await refreshAccessToken();
+    if (nextToken) {
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        headers: buildHeaders(nextToken),
+      });
+    }
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: extractFilename(response.headers.get('Content-Disposition')),
+  };
+}

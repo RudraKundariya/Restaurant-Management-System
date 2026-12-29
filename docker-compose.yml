@@ -53,6 +53,7 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me}
       GUEST_SESSION_SECRET: ${GUEST_SESSION_SECRET:-dev-guest-secret-change-me}
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      GUEST_APP_URL: ${GUEST_APP_URL:-http://localhost:3000}
     ports:
       - '${BACKEND_PORT:-4000}:4000'
     volumes:

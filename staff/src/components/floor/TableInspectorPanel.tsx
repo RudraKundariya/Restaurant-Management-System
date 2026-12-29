@@ -3,7 +3,15 @@ import type { Floor, FloorTable, TableShape } from '../../types/floor';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/Card';
-import { CopyIcon, EditIcon, MoveIcon, RotateCcwIcon, ShapeGlyph, TrashIcon } from '../ui/Icons';
+import {
+  CopyIcon,
+  EditIcon,
+  MoveIcon,
+  QrCodeIcon,
+  RotateCcwIcon,
+  ShapeGlyph,
+  TrashIcon,
+} from '../ui/Icons';
 
 interface TableInspectorPanelProps {
   floor: Floor | null;
@@ -12,6 +20,7 @@ interface TableInspectorPanelProps {
   isDirty: boolean;
   editMode: boolean;
   isOwner: boolean;
+  canManageQr: boolean;
   hiddenTables: FloorTable[];
   restoringTableId: string | null;
   onUpdateTableLocal: (tableId: string, patch: Partial<FloorTable>) => void;
@@ -20,6 +29,7 @@ interface TableInspectorPanelProps {
   onRestoreTable: (table: FloorTable) => void;
   onRenameFloor: () => void;
   onRequestDeleteFloor: () => void;
+  onOpenTableQr: (table: FloorTable) => void;
 }
 
 const inputClass =
@@ -34,6 +44,7 @@ export function TableInspectorPanel({
   isDirty,
   editMode,
   isOwner,
+  canManageQr,
   hiddenTables,
   restoringTableId,
   onUpdateTableLocal,
@@ -42,6 +53,7 @@ export function TableInspectorPanel({
   onRestoreTable,
   onRenameFloor,
   onRequestDeleteFloor,
+  onOpenTableQr,
 }: TableInspectorPanelProps) {
   function handleShapeChange(shape: TableShape) {
     if (!selectedTable) return;
@@ -326,10 +338,24 @@ export function TableInspectorPanel({
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <dt className="text-neutral-500 dark:text-neutral-400">QR codes</dt>
-                      <dd className="text-neutral-500 dark:text-neutral-400">Coming on Day 10</dd>
+                      <dt className="text-neutral-500 dark:text-neutral-400">QR deep link</dt>
+                      <dd className="text-neutral-900 dark:text-neutral-100">
+                        {canManageQr ? 'Active · /t/{token}' : 'Managed by Owner'}
+                      </dd>
                     </div>
                   </dl>
+
+                  {canManageQr ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => onOpenTableQr(selectedTable)}
+                    >
+                      <QrCodeIcon className="h-3.5 w-3.5" />
+                      {isOwner ? 'View / rotate QR' : 'View QR code'}
+                    </Button>
+                  ) : null}
                 </>
               )}
             </CardContent>

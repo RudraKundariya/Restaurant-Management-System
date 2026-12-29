@@ -72,3 +72,24 @@ export interface UpdateTableInput {
   height?: number;
   isActive?: boolean;
 }
+
+export type QrSheetLayout = 'grid' | 'single';
+
+export interface TableQrDetails {
+  tableId: string;
+  label: string;
+  floorName: string;
+  capacity: number;
+  status: TableStatus;
+  isActive: boolean;
+  qrToken: string;
+  deepLink: string;
+  qrSvg: string;
+}
+
+export interface RotateQrResponse {
+  table: FloorTable;
+  floorName: string;
+  deepLink: string;
+  qrSvg: string;
+}

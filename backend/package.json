@@ -29,6 +29,8 @@
     "argon2": "^0.41.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "pdfmake": "0.2.18",
+    "qrcode": "1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
@@ -40,6 +42,8 @@
     "@types/express": "^5.0.1",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.13.10",
+    "@types/pdfmake": "0.2.11",
+    "@types/qrcode": "1.5.5",
     "@types/supertest": "^6.0.2",
     "eslint": "^9.22.0",
     "globals": "^16.0.0",

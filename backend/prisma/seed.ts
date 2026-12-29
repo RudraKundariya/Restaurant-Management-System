@@ -5,7 +5,7 @@ import { randomBytes } from 'crypto';
 const prisma = new PrismaClient();
 
 function generateQrToken(): string {
-  return randomBytes(16).toString('hex');
+  return randomBytes(32).toString('hex');
 }
 
 async function main() {

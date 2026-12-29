@@ -3,12 +3,46 @@ import type {
   CreateTableInput,
   FloorSnapshot,
   FloorTable,
+  QrSheetLayout,
+  RotateQrResponse,
+  TableQrDetails,
   TableShape,
   TableStatus,
   UpdateFloorInput,
   UpdateTableInput,
 } from '../types/floor';
-import { apiRequest } from './api';
+import { apiFetchBlob, apiRequest } from './api';
+
+const GUEST_BASE_URL_STORAGE_KEY = 'srms_guest_app_url';
+
+export function getSavedGuestBaseUrl(): string {
+  const fallback =
+    (import.meta.env.VITE_GUEST_URL as string | undefined)?.replace(/\/+$/, '') ??
+    'http://localhost:3000';
+  try {
+    return localStorage.getItem(GUEST_BASE_URL_STORAGE_KEY)?.trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveGuestBaseUrl(url: string): void {
+  try {
+    const trimmed = url.trim();
+    if (trimmed) {
+      localStorage.setItem(GUEST_BASE_URL_STORAGE_KEY, trimmed);
+    } else {
+      localStorage.removeItem(GUEST_BASE_URL_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function maskQrToken(token: string): string {
+  if (token.length <= 12) return token;
+  return `${token.slice(0, 6)}...${token.slice(-4)}`;
+}
 
 export const TABLE_SHAPE_PRESETS: Record<
   TableShape,
@@ -144,4 +178,39 @@ export async function deactivateTable(
   return apiRequest(`/admin/tables/${id}`, {
     method: 'DELETE',
   });
+}
+
+export async function getTableQr(id: string, baseUrl?: string): Promise<TableQrDetails> {
+  const query = baseUrl?.trim() ? `?baseUrl=${encodeURIComponent(baseUrl.trim())}` : '';
+  return apiRequest<TableQrDetails>(`/admin/tables/${id}/qr${query}`);
+}
+
+export async function rotateTableQr(id: string, baseUrl?: string): Promise<RotateQrResponse> {
+  const query = baseUrl?.trim() ? `?baseUrl=${encodeURIComponent(baseUrl.trim())}` : '';
+  return apiRequest<RotateQrResponse>(`/admin/tables/${id}/rotate-qr${query}`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchQrSheetPdf(options: {
+  floorId?: string;
+  tableIds?: string[];
+  layout?: QrSheetLayout;
+  baseUrl?: string;
+  inline?: boolean;
+}): Promise<{ blob: Blob; filename: string }> {
+  const params = new URLSearchParams();
+  if (options.floorId) params.set('floorId', options.floorId);
+  if (options.tableIds && options.tableIds.length > 0) {
+    params.set('tableIds', options.tableIds.join(','));
+  }
+  if (options.layout) params.set('layout', options.layout);
+  if (options.baseUrl?.trim()) params.set('baseUrl', options.baseUrl.trim());
+  if (options.inline) params.set('inline', 'true');
+
+  const query = params.toString();
+  const { blob, filename } = await apiFetchBlob(
+    `/admin/tables/qr-sheet.pdf${query ? `?${query}` : ''}`,
+  );
+  return { blob, filename: filename ?? 'srms-qr-sheet.pdf' };
 }

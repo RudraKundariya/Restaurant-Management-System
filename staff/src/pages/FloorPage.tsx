@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FloorCanvas } from '../components/floor/FloorCanvas';
 import { FloorFormModal } from '../components/floor/FloorFormModal';
+import { QrSheetModal } from '../components/floor/QrSheetModal';
 import { TableFormModal } from '../components/floor/TableFormModal';
 import { TableInspectorPanel } from '../components/floor/TableInspectorPanel';
+import { TableQrModal } from '../components/floor/TableQrModal';
 import { ConfirmActionModal } from '../components/menu/ConfirmActionModal';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -14,6 +16,7 @@ import {
   GridIcon,
   NavIcon,
   PlusIcon,
+  QrCodeIcon,
   RefreshIcon,
   SaveIcon,
   UndoIcon,
@@ -85,6 +88,7 @@ function pickTableDiff(original: FloorTable, candidate: FloorTable): UpdateTable
 
 export function FloorPage({ user, searchQuery }: FloorPageProps) {
   const isOwner = user.role === 'OWNER';
+  const canManageQr = user.role === 'OWNER' || user.role === 'MANAGER';
 
   const [floors, setFloors] = useState<Floor[]>([]);
   const [hiddenTables, setHiddenTables] = useState<FloorTable[]>([]);
@@ -106,6 +110,8 @@ export function FloorPage({ user, searchQuery }: FloorPageProps) {
   const [floorModalOpen, setFloorModalOpen] = useState(false);
   const [editingFloor, setEditingFloor] = useState<Floor | null>(null);
   const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [qrSheetModalOpen, setQrSheetModalOpen] = useState(false);
+  const [qrTable, setQrTable] = useState<FloorTable | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget>(null);
 
   const showNotice = useCallback((kind: Notice['kind'], message: string) => {
@@ -569,6 +575,17 @@ export function FloorPage({ user, searchQuery }: FloorPageProps) {
                 <RefreshIcon className="h-3.5 w-3.5" />
                 Refresh
               </Button>
+              {canManageQr ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={kpis.totalTables === 0}
+                  onClick={() => setQrSheetModalOpen(true)}
+                >
+                  <QrCodeIcon className="h-3.5 w-3.5" />
+                  QR Sheet (PDF)
+                </Button>
+              ) : null}
               {isOwner ? (
                 <Button variant="primary" size="sm" onClick={() => setEditMode(true)}>
                   <EditIcon className="h-3.5 w-3.5" />
@@ -819,6 +836,7 @@ export function FloorPage({ user, searchQuery }: FloorPageProps) {
             isDirty={selectedTable ? dirtyTableIds.has(selectedTable.id) : false}
             editMode={editMode && isOwner}
             isOwner={isOwner}
+            canManageQr={canManageQr}
             hiddenTables={hiddenTables}
             restoringTableId={restoringTableId}
             onUpdateTableLocal={handleUpdateTableLocal}
@@ -832,6 +850,7 @@ export function FloorPage({ user, searchQuery }: FloorPageProps) {
             onRequestDeleteFloor={() =>
               setConfirmTarget({ kind: 'delete-floor', floor: activeFloor })
             }
+            onOpenTableQr={(table) => setQrTable(table)}
           />
         </div>
       )}
@@ -865,6 +884,24 @@ export function FloorPage({ user, searchQuery }: FloorPageProps) {
           showNotice('success', `Added table "${created.label}". Drag it to position and save.`);
           void loadSnapshot('refresh');
         }}
+      />
+
+      {/* Printable QR Sheet modal */}
+      <QrSheetModal
+        open={qrSheetModalOpen}
+        floors={mergedFloors}
+        activeFloorId={activeFloor?.id ?? null}
+        onClose={() => setQrSheetModalOpen(false)}
+        onGenerated={(message) => showNotice('success', message)}
+      />
+
+      {/* Single table QR preview & rotate modal */}
+      <TableQrModal
+        open={qrTable !== null}
+        table={qrTable}
+        isOwner={isOwner}
+        onClose={() => setQrTable(null)}
+        onRotated={(message) => showNotice('success', message)}
       />
 
       {/* Confirmation modal */}
