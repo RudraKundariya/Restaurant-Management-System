@@ -319,3 +319,83 @@ export function DietMark({
     </svg>
   );
 }
+
+export function SaveIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
+      <polyline points="17 21 17 13 7 13 7 21" />
+      <polyline points="7 3 7 8 15 8" />
+    </svg>
+  );
+}
+
+export function UndoIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 7v6h6" />
+      <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </svg>
+  );
+}
+
+export function GridIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+    </svg>
+  );
+}
+
+export function UsersIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
+export function MoveIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <polyline points="5 9 2 12 5 15" />
+      <polyline points="9 5 12 2 15 5" />
+      <polyline points="15 19 12 22 9 19" />
+      <polyline points="19 9 22 12 19 15" />
+      <line x1="2" x2="22" y1="12" y2="12" />
+      <line x1="12" x2="12" y1="2" y2="22" />
+    </svg>
+  );
+}
+
+export function ShapeGlyph({
+  shape,
+  className = 'h-4 w-4',
+}: {
+  shape: 'round' | 'square' | 'rect';
+  className?: string;
+}) {
+  return (
+    <svg {...baseProps} className={className}>
+      {shape === 'round' ? (
+        <circle cx="12" cy="12" r="8" />
+      ) : shape === 'rect' ? (
+        <rect x="3" y="6" width="18" height="12" rx="2.5" />
+      ) : (
+        <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" />
+      )}
+    </svg>
+  );
+}

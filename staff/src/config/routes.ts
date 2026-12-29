@@ -24,8 +24,8 @@ export const APP_ROUTES: AppRoute[] = [
     group: 'OVERVIEW',
     icon: 'floor',
     allowedRoles: ['OWNER', 'MANAGER', 'WAITER'],
-    description: 'Live floor map, table states, occupancy KPIs, and detail panel.',
-    targetDay: 'Day 9 / Day 29',
+    description: 'Floor tabs, table designer canvas, seat capacity, and layout persistence.',
+    targetDay: 'Day 9 (Designer live)',
   },
   {
     path: '/orders',
