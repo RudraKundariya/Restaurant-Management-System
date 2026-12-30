@@ -42,6 +42,14 @@ enum ActorType {
   @@map("actor_type")
 }
 
+enum SessionStatus {
+  ACTIVE
+  CLOSED
+  EXPIRED
+
+  @@map("session_status")
+}
+
 // =============================================================================
 // Core Tables (Day 2 - Multi-tenant via restaurant_id)
 // =============================================================================
@@ -61,6 +69,7 @@ model Restaurant {
 
   floors         Floor[]
   tables         Table[]
+  tableSessions  TableSession[]
   users          User[]
   staffShifts    StaffShift[]
   tableStatusLog TableStatusLog[]
@@ -153,10 +162,32 @@ model Table {
   floor          Floor            @relation(fields: [floorId], references: [id], onDelete: Cascade)
   assignedWaiter User?            @relation("AssignedWaiter", fields: [assignedWaiterId], references: [id], onDelete: SetNull)
   statusLogs     TableStatusLog[]
+  sessions       TableSession[]
 
   @@unique([restaurantId, label])
   @@index([restaurantId, floorId, status])
   @@map("tables")
+}
+
+model TableSession {
+  id             String        @id @default(uuid()) @db.Uuid
+  restaurantId   String        @map("restaurant_id") @db.Uuid
+  tableId        String        @map("table_id") @db.Uuid
+  status         SessionStatus @default(ACTIVE)
+  openedBy       ActorType     @default(CUSTOMER) @map("opened_by")
+  guestCount     Int?          @map("guest_count") @db.SmallInt
+  guestPhone     String?       @map("guest_phone") @db.VarChar(20)
+  startedAt      DateTime      @default(now()) @map("started_at") @db.Timestamptz
+  endedAt        DateTime?     @map("ended_at") @db.Timestamptz
+  lastActivityAt DateTime      @default(now()) @map("last_activity_at") @db.Timestamptz
+  closeReason    String?       @map("close_reason") @db.VarChar(40)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table      Table      @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, tableId, status])
+  @@index([status, lastActivityAt])
+  @@map("table_sessions")
 }
 
 model TableStatusLog {

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { WelcomeClient, type PreviewMenuItem } from '../../../components/WelcomeClient';
 
 interface ResolvedTableResponse {
   table: {
@@ -7,6 +8,7 @@ interface ResolvedTableResponse {
     capacity: number;
     status: string;
     floorName: string;
+    hasActiveSession?: boolean;
   };
   restaurant: {
     id: string;
@@ -14,6 +16,12 @@ interface ResolvedTableResponse {
     slug: string;
     currency: string;
   };
+}
+
+interface PublicMenuResponse {
+  categories: Array<{
+    items: PreviewMenuItem[];
+  }>;
 }
 
 function getApiBaseUrl(): string {
@@ -48,6 +56,21 @@ async function fetchTableByToken(
   }
 }
 
+async function fetchPreviewFavourites(restaurantSlug: string): Promise<PreviewMenuItem[]> {
+  try {
+    const response = await fetch(
+      `${getApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(restaurantSlug)}&availableOnly=true`,
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return [];
+    const data = (await response.json()) as PublicMenuResponse;
+    const flat = data.categories.flatMap((c) => c.items);
+    return flat.slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
 export const dynamic = 'force-dynamic';
 
 export default async function TableQrPage({ params }: { params: Promise<{ token: string }> }) {
@@ -57,27 +80,27 @@ export default async function TableQrPage({ params }: { params: Promise<{ token:
   if (result.error === 'invalid' || !result.data) {
     const isUnavailable = result.error === 'unavailable';
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-neutral-50 p-6 text-center">
-        <div className="w-full rounded-3xl border border-neutral-200 bg-white p-8 shadow-sm">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-lg font-bold text-neutral-700">
+      <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-cream p-6 text-center">
+        <div className="w-full rounded-[28px] border border-line bg-surface p-8 shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft font-display text-xl font-bold text-ink">
             !
           </div>
-          <p className="text-xs font-semibold tracking-widest text-neutral-500 uppercase">
+          <p className="text-xs font-bold tracking-[0.12em] text-ink-muted uppercase">
             {isUnavailable ? 'Connection Issue' : 'QR Code Expired'}
           </p>
-          <h1 className="mt-2 text-2xl font-bold text-neutral-900">
+          <h1 className="mt-2 font-display text-2xl font-bold text-ink">
             {isUnavailable
               ? 'Unable to reach restaurant server'
               : 'This QR code is no longer valid'}
           </h1>
-          <p className="mt-3 text-base text-neutral-600">
+          <p className="mt-3 text-base text-ink-muted">
             {isUnavailable
               ? 'Please check that the SRMS backend server is running and refresh this page.'
               : 'It may have been replaced or rotated. Please scan the latest QR card on your table or ask a staff member for help.'}
           </p>
           <Link
             href="/"
-            className="mt-6 inline-flex h-11 items-center justify-center rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-teal-800"
+            className="mt-6 inline-flex h-12 items-center justify-center rounded-[16px] bg-brand px-6 text-sm font-bold text-white transition-colors hover:bg-brand-dark"
           >
             Back to home
           </Link>
@@ -86,33 +109,14 @@ export default async function TableQrPage({ params }: { params: Promise<{ token:
     );
   }
 
-  const { table, restaurant } = result.data;
+  const favourites = await fetchPreviewFavourites(result.data.restaurant.slug);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-neutral-50 p-6 text-center">
-      <div className="w-full rounded-3xl border border-neutral-200 bg-white p-8 shadow-sm">
-        <p className="text-xs font-semibold tracking-widest text-teal-700 uppercase">
-          {restaurant.name}
-        </p>
-
-        <div className="mx-auto mt-6 flex h-28 w-28 flex-col items-center justify-center rounded-3xl bg-teal-700 text-white shadow-sm">
-          <span className="text-[11px] font-medium tracking-wider text-teal-100 uppercase">
-            Table
-          </span>
-          <span className="mt-0.5 text-4xl font-bold tracking-tight">{table.label}</span>
-        </div>
-
-        <h1 className="mt-6 text-2xl font-bold text-neutral-900">Welcome to Table {table.label}</h1>
-
-        <p className="mt-2 text-sm text-neutral-500">
-          {table.floorName} · {table.capacity} {table.capacity === 1 ? 'seat' : 'seats'}
-        </p>
-
-        <div className="mt-6 rounded-2xl border border-dashed border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
-          QR deep link verified for <strong>{restaurant.name}</strong> ({table.label}). Interactive
-          session check-in &amp; menu ordering launch in Days 11–12.
-        </div>
-      </div>
-    </main>
+    <WelcomeClient
+      qrToken={token}
+      table={result.data.table}
+      restaurant={result.data.restaurant}
+      favourites={favourites}
+    />
   );
 }

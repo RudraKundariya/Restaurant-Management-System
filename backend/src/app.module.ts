@@ -8,6 +8,7 @@ import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
 import { TenantGuard } from './modules/common/guards/tenant.guard';
 import { MenuModule } from './modules/menu/menu.module';
+import { SessionModule } from './modules/session/session.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -22,6 +23,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AdminModule,
     TablesModule,
     MenuModule,
+    SessionModule,
   ],
   controllers: [AppController],
   providers: [

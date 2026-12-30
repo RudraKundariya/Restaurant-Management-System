@@ -514,6 +514,7 @@ export class TablesService {
         capacity: table.capacity,
         status: table.status,
         floorName: table.floor.name,
+        hasActiveSession: Boolean(table.currentSessionId),
       },
       restaurant: table.restaurant,
     };
