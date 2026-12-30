@@ -1,7 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CartDrawer } from '../../components/CartDrawer';
+import { DietIcon } from '../../components/DietIcon';
+import { ItemDetailSheet } from '../../components/ItemDetailSheet';
+import {
+  buildCartLineKey,
+  clearSessionCart,
+  formatInr,
+  getDisplayMinPrice,
+  loadSessionCart,
+  requiresCustomization,
+  saveSessionCart,
+} from '../../lib/cart';
 import {
   clearGuestSession,
   getOrCreateDeviceId,
@@ -10,26 +22,39 @@ import {
   resolveGuestAssetUrl,
   type StoredGuestSession,
 } from '../../lib/session';
-
-interface PublicMenuCategory {
-  id: string;
-  name: string;
-  items: Array<{
-    id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    isVeg: boolean;
-    isAvailable: boolean;
-    imageUrl: string | null;
-  }>;
-}
+import type { CartItem, PublicMenuCategory, PublicMenuItem } from '../../types/menu';
 
 export default function GuestMenuPage() {
   const [sessionData, setSessionData] = useState<StoredGuestSession | null>(null);
   const [categories, setCategories] = useState<PublicMenuCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Filters & navigation
+  const [searchQuery, setSearchQuery] = useState('');
+  const [vegOnly, setVegOnly] = useState(false);
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+
+  // Cart & Item detail
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [detailItem, setDetailItem] = useState<PublicMenuItem | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -71,7 +96,9 @@ export default function GuestMenuPage() {
         };
 
         if (!active) return;
-        setSessionData({ ...stored, ...verified });
+        const hydrated = { ...stored, ...verified };
+        setSessionData(hydrated);
+        setCart(loadSessionCart(verified.session.id));
 
         const menuRes = await fetch(
           `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(verified.restaurant.slug)}`,
@@ -79,7 +106,10 @@ export default function GuestMenuPage() {
         );
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { categories: PublicMenuCategory[] };
-          if (active) setCategories(menuJson.categories);
+          if (active) {
+            setCategories(menuJson.categories);
+            setActiveCategoryId(menuJson.categories[0]?.id ?? null);
+          }
         }
       } catch {
         if (active) {
@@ -96,11 +126,143 @@ export default function GuestMenuPage() {
     };
   }, []);
 
+  // Persist cart per sessionId whenever it changes
+  useEffect(() => {
+    if (!sessionData) return;
+    saveSessionCart(sessionData.session.id, cart);
+  }, [cart, sessionData]);
+
+  // Filtered categories based on search & veg toggle
+  const visibleCategories = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return categories
+      .map((cat) => {
+        const items = cat.items.filter((item) => {
+          if (vegOnly && !item.isVeg) return false;
+          if (!query) return true;
+          const haystack = [item.name, item.description ?? '', cat.name, ...item.tags]
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(query);
+        });
+        return { ...cat, items };
+      })
+      .filter((cat) => cat.items.length > 0);
+  }, [categories, searchQuery, vegOnly]);
+
+  // Scroll spy for sticky category tabs
+  useEffect(() => {
+    if (visibleCategories.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const id = visible[0].target.getAttribute('data-cat-id');
+          if (id) setActiveCategoryId(id);
+        }
+      },
+      { rootMargin: '-185px 0px -60% 0px', threshold: 0 },
+    );
+
+    for (const cat of visibleCategories) {
+      const el = sectionRefs.current[cat.id];
+      if (el) observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [visibleCategories]);
+
+  // Quantity map by menu item ID (for badges & inline simple steppers)
+  const quantityByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of cart) {
+      map.set(line.itemId, (map.get(line.itemId) ?? 0) + line.quantity);
+    }
+    return map;
+  }, [cart]);
+
+  const handleAddToCart = useCallback(
+    (incoming: CartItem) => {
+      setCart((prev) => {
+        const existingIdx = prev.findIndex((line) => line.lineKey === incoming.lineKey);
+        if (existingIdx === -1) {
+          return [...prev, incoming];
+        }
+        return prev.map((line, idx) =>
+          idx === existingIdx
+            ? { ...line, quantity: Math.min(20, line.quantity + incoming.quantity) }
+            : line,
+        );
+      });
+      showToast(`Added ${incoming.quantity} × ${incoming.name}`);
+    },
+    [showToast],
+  );
+
+  function handleQuickAdd(item: PublicMenuItem) {
+    if (!item.isAvailable) return;
+    if (requiresCustomization(item)) {
+      setDetailItem(item);
+      return;
+    }
+
+    const lineKey = buildCartLineKey(item.id, null, [], '');
+    handleAddToCart({
+      lineKey,
+      itemId: item.id,
+      name: item.name,
+      isVeg: item.isVeg,
+      imageUrl: item.imageUrl,
+      variantId: null,
+      variantName: null,
+      baseUnitPrice: item.price,
+      modifiers: [],
+      note: '',
+      quantity: 1,
+    });
+  }
+
+  function handleUpdateQuantity(lineKey: string, delta: number) {
+    setCart((prev) =>
+      prev
+        .map((line) =>
+          line.lineKey === lineKey
+            ? { ...line, quantity: Math.min(20, line.quantity + delta) }
+            : line,
+        )
+        .filter((line) => line.quantity > 0),
+    );
+  }
+
+  function handleRemoveLine(lineKey: string) {
+    setCart((prev) => prev.filter((line) => line.lineKey !== lineKey));
+  }
+
+  function handleClearCart() {
+    if (sessionData) {
+      clearSessionCart(sessionData.session.id);
+    }
+    setCart([]);
+  }
+
+  function jumpToCategory(categoryId: string) {
+    setActiveCategoryId(categoryId);
+    const el = sectionRefs.current[categoryId];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+
   if (loading) {
     return (
       <main className="mx-auto flex min-h-screen max-w-[430px] flex-col items-center justify-center bg-cream p-6 text-center">
         <div className="mb-3 h-8 w-8 animate-spin rounded-full border-3 border-brand border-t-transparent" />
-        <p className="text-sm font-medium text-ink-muted">Opening your table menu...</p>
+        <p className="text-sm font-medium text-ink-muted">Loading menu...</p>
       </main>
     );
   }
@@ -122,91 +284,331 @@ export default function GuestMenuPage() {
     );
   }
 
+  const hasFilters = vegOnly || searchQuery.trim().length > 0;
+
   return (
     <div className="min-h-screen bg-cream sm:py-6">
-      <main className="mx-auto min-h-screen max-w-[430px] bg-cream sm:min-h-[820px] sm:overflow-hidden sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl">
-        {/* Sticky table header */}
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-cream/95 px-5 py-3.5 backdrop-blur">
-          <div>
-            <p className="text-[11px] font-bold tracking-[0.08em] text-brand uppercase">
-              {sessionData.restaurant.name}
-            </p>
-            <h1 className="font-display text-xl font-bold text-ink">Menu</h1>
+      <main
+        className={`relative mx-auto min-h-screen w-full max-w-[430px] bg-cream sm:min-h-[820px] sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl ${
+          cartCount > 0 ? 'pb-28' : 'pb-10'
+        }`}
+      >
+        {/* Sticky Top Header + Search + Veg Toggle + Category Tabs */}
+        <header className="sticky top-0 z-20 border-b border-line bg-cream/95 backdrop-blur sm:rounded-t-[32px]">
+          {/* Brand + Table pill */}
+          <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-bold tracking-[0.08em] text-brand uppercase">
+                {sessionData.restaurant.name}
+              </p>
+              <h1 className="font-display text-[22px] leading-tight font-bold text-ink">Menu</h1>
+            </div>
+            <div className="shrink-0 rounded-full bg-brand-soft px-3.5 py-1.5 text-right">
+              <p className="tabular-nums text-xs font-extrabold text-brand">
+                {sessionData.table.label}
+                {sessionData.session.guestCount ? ` · ${sessionData.session.guestCount}G` : ''}
+              </p>
+              <p className="text-[10px] font-medium text-brand-muted">
+                {sessionData.table.floorName}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-full bg-brand-soft px-3.5 py-1.5 text-right">
-            <p className="tabular-nums text-xs font-extrabold text-brand">
-              {sessionData.table.label}
-              {sessionData.session.guestCount ? ` · ${sessionData.session.guestCount} guests` : ''}
-            </p>
-            <p className="text-[10px] font-medium text-brand-muted">
-              {sessionData.table.floorName} · Active
-            </p>
-          </div>
-        </header>
+          {/* Search + Veg toggle */}
+          <div className="flex items-center gap-2 px-4 pb-2.5">
+            <div className="relative flex-1">
+              <svg
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search dishes, tags..."
+                aria-label="Search menu"
+                className="h-10 w-full rounded-[14px] border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted/75 focus:border-brand focus:outline-none"
+              />
+            </div>
 
-        <div className="space-y-5 p-5">
-          <div className="rounded-[18px] border border-brand/20 bg-brand-soft px-4 py-3 text-sm text-brand-muted">
-            <strong className="text-brand">Session connected for {sessionData.table.label}.</strong>{' '}
-            Full menu browsing, item customisation, and floating cart arrive on Day 12.
+            <button
+              type="button"
+              role="switch"
+              aria-checked={vegOnly}
+              onClick={() => setVegOnly((prev) => !prev)}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[14px] border px-3 text-xs font-bold transition-colors ${
+                vegOnly
+                  ? 'border-[#1E7B34] bg-[#E8F5EB] text-[#1E7B34]'
+                  : 'border-line bg-surface text-ink-muted hover:text-ink'
+              }`}
+            >
+              <DietIcon isVeg={true} size="sm" />
+              <span>Veg</span>
+            </button>
           </div>
 
-          {categories.map((cat) => (
-            <section key={cat.id} className="space-y-2.5">
-              <h2 className="font-display text-lg font-bold text-ink">{cat.name}</h2>
-              <div className="space-y-2">
-                {cat.items.map((item) => {
-                  const imgUrl = resolveGuestAssetUrl(item.imageUrl);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`flex items-center gap-3 rounded-[18px] border border-line bg-surface p-3 ${
-                        item.isAvailable ? '' : 'opacity-55'
+          {/* Sticky Category Tabs */}
+          {visibleCategories.length > 0 ? (
+            <div className="flex gap-2 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {visibleCategories.map((cat) => {
+                const isActive = cat.id === activeCategoryId;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => jumpToCategory(cat.id)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'bg-brand text-white shadow-xs ring-2 ring-accent/70 ring-offset-1 ring-offset-cream'
+                        : 'border border-line bg-surface text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {cat.name}
+                    <span
+                      className={`tabular-nums ml-1.5 text-[11px] ${
+                        isActive ? 'text-white/80' : 'text-ink-muted/70'
                       }`}
                     >
-                      <div className="h-16 w-16 shrink-0 overflow-hidden rounded-[12px] bg-accent-soft">
-                        {imgUrl ? (
-                          <img
-                            src={imgUrl}
-                            alt={item.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center font-display text-lg font-bold text-brand">
-                            {item.name.slice(0, 1)}
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              item.isVeg ? 'bg-brand' : 'bg-ink'
-                            }`}
-                          />
-                          <p className="truncate text-sm font-bold text-ink">{item.name}</p>
+                      {cat.items.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </header>
+
+        {/* Menu Sections */}
+        <div className="space-y-6 px-4 pt-4">
+          {visibleCategories.length === 0 ? (
+            <div className="rounded-[24px] border border-dashed border-line bg-surface px-6 py-12 text-center">
+              <p className="font-display text-xl font-bold text-ink">
+                {categories.length === 0 ? 'Menu coming soon' : 'No matching dishes'}
+              </p>
+              <p className="mt-1.5 text-sm text-ink-muted">
+                {categories.length === 0
+                  ? 'Ask a staff member for today’s specials.'
+                  : 'Try clearing your search or turning off the Veg filter.'}
+              </p>
+              {hasFilters ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setVegOnly(false);
+                  }}
+                  className="mt-4 inline-flex h-10 items-center justify-center rounded-[12px] bg-brand-soft px-4 text-xs font-extrabold text-brand"
+                >
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            visibleCategories.map((cat) => (
+              <section
+                key={cat.id}
+                data-cat-id={cat.id}
+                ref={(el) => {
+                  sectionRefs.current[cat.id] = el;
+                }}
+                className="scroll-mt-[185px] space-y-3"
+              >
+                <div className="flex items-baseline justify-between">
+                  <h2 className="font-display text-[22px] font-bold text-ink">{cat.name}</h2>
+                  <span className="tabular-nums text-xs font-semibold text-ink-muted">
+                    {cat.items.length} {cat.items.length === 1 ? 'dish' : 'dishes'}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {cat.items.map((item) => {
+                    const imgSrc = resolveGuestAssetUrl(item.imageUrl);
+                    const { price, hasMultiple } = getDisplayMinPrice(item);
+                    const customisable = requiresCustomization(item);
+                    const qtyInCart = quantityByItemId.get(item.id) ?? 0;
+                    const simpleLineKey = buildCartLineKey(item.id, null, [], '');
+
+                    return (
+                      <article
+                        key={item.id}
+                        onClick={() => {
+                          if (item.isAvailable) setDetailItem(item);
+                        }}
+                        className={`flex gap-3.5 rounded-[20px] border border-line bg-surface p-2.5 transition-shadow ${
+                          item.isAvailable
+                            ? 'cursor-pointer hover:shadow-md'
+                            : 'cursor-default opacity-60'
+                        }`}
+                      >
+                        {/* Large food image */}
+                        <div className="relative h-[108px] w-[108px] shrink-0 overflow-hidden rounded-[14px] bg-accent-soft">
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={item.name}
+                              loading="lazy"
+                              className={`h-full w-full object-cover ${
+                                item.isAvailable ? '' : 'grayscale'
+                              }`}
+                            />
+                          ) : (
+                            <div
+                              className="flex h-full w-full flex-col items-center justify-center p-2 text-center"
+                              style={{
+                                background:
+                                  'radial-gradient(circle at 25% 25%, rgba(242,163,58,0.35) 0%, rgba(254,243,226,1) 65%)',
+                              }}
+                            >
+                              <span className="font-display text-3xl font-bold text-brand/45">
+                                {item.name.slice(0, 1)}
+                              </span>
+                            </div>
+                          )}
+
+                          <span className="absolute top-1.5 right-1.5 rounded-[4px] bg-white/95 p-[1px] shadow-xs">
+                            <DietIcon isVeg={item.isVeg} size="sm" />
+                          </span>
                         </div>
-                        {item.description ? (
-                          <p className="mt-0.5 line-clamp-1 text-xs text-ink-muted">
-                            {item.description}
-                          </p>
-                        ) : null}
-                        <p className="tabular-nums mt-1 text-sm font-extrabold text-ink">
-                          ₹{item.price}
-                          {!item.isAvailable ? (
-                            <span className="ml-2 text-xs font-medium text-ink-muted">
-                              Sold out
+
+                        {/* Info + CTA */}
+                        <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!item.isAvailable ? (
+                              <span className="rounded-full bg-[#F1ECE6] px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-ink-muted uppercase">
+                                Sold out
+                              </span>
+                            ) : (
+                              item.tags.slice(0, 1).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded-full bg-[#FDF0DC] px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#9A5B05] uppercase"
+                                >
+                                  {tag}
+                                </span>
+                              ))
+                            )}
+                            <span className="text-[11px] font-medium text-ink-muted">
+                              {item.prepTimeMin} min
                             </span>
+                          </div>
+
+                          <h3 className="line-clamp-1 text-[15px] leading-snug font-bold text-ink">
+                            {item.name}
+                          </h3>
+
+                          {item.description ? (
+                            <p className="line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                              {item.description}
+                            </p>
                           ) : null}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+
+                          <div className="mt-auto flex items-end justify-between gap-2 pt-1.5">
+                            <div>
+                              <span className="tabular-nums text-[15px] font-extrabold text-ink">
+                                {formatInr(price)}
+                                {hasMultiple ? '+' : ''}
+                              </span>
+                              {customisable ? (
+                                <span className="ml-1.5 text-[10px] font-semibold text-ink-muted">
+                                  Customisable
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {!item.isAvailable ? (
+                              <button
+                                type="button"
+                                disabled
+                                onClick={(e) => e.stopPropagation()}
+                                className="h-9 rounded-[12px] bg-[#F1ECE6] px-3 text-xs font-extrabold text-ink-muted"
+                              >
+                                Sold out
+                              </button>
+                            ) : !customisable && qtyInCart > 0 ? (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex h-9 items-center rounded-[12px] bg-brand text-white"
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Remove one ${item.name}`}
+                                  onClick={() => handleUpdateQuantity(simpleLineKey, -1)}
+                                  className="flex h-full w-8 items-center justify-center text-base font-bold"
+                                >
+                                  −
+                                </button>
+                                <span className="tabular-nums w-5 text-center text-xs font-extrabold">
+                                  {qtyInCart}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Add one more ${item.name}`}
+                                  disabled={qtyInCart >= 20}
+                                  onClick={() => handleUpdateQuantity(simpleLineKey, 1)}
+                                  className="flex h-full w-8 items-center justify-center text-base font-bold disabled:opacity-40"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuickAdd(item);
+                                }}
+                                className="h-9 rounded-[12px] bg-brand-soft px-4 text-xs font-extrabold text-brand transition-colors hover:bg-brand hover:text-white"
+                              >
+                                {qtyInCart > 0 ? `ADD · ${qtyInCart}` : 'ADD'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          )}
         </div>
+
+        {/* Transient Added Toast */}
+        {toast ? (
+          <div
+            role="status"
+            className="pointer-events-none fixed inset-x-0 bottom-22 z-40 flex justify-center px-4"
+          >
+            <span className="rounded-full bg-ink px-4 py-2 text-xs font-bold text-cream shadow-lg">
+              {toast}
+            </span>
+          </div>
+        ) : null}
+
+        {/* Item Detail Bottom Sheet */}
+        <ItemDetailSheet
+          item={detailItem}
+          onClose={() => setDetailItem(null)}
+          onAddToCart={handleAddToCart}
+        />
+
+        {/* Floating Cart Bar + Drawer */}
+        <CartDrawer
+          items={cart}
+          tableLabel={sessionData.table.label}
+          onUpdateQuantity={handleUpdateQuantity}
+          onRemoveLine={handleRemoveLine}
+          onClearCart={handleClearCart}
+        />
       </main>
     </div>
   );
