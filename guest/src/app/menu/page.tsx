@@ -427,9 +427,9 @@ export default function GuestMenuPage() {
   const hasFilters = vegOnly || searchQuery.trim().length > 0;
 
   return (
-    <div className="min-h-screen bg-cream sm:py-6">
+    <div className="min-h-dvh bg-cream sm:py-6">
       <main
-        className={`relative mx-auto min-h-screen w-full max-w-[430px] bg-cream sm:min-h-[820px] sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl ${
+        className={`relative mx-auto min-h-dvh w-full max-w-[430px] bg-cream sm:min-h-[820px] sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl ${
           cartCount > 0 ? 'pb-28' : 'pb-10'
         }`}
       >

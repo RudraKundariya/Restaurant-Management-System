@@ -38,7 +38,17 @@ function parseAllowedOrigins(): string[] {
 
 @WebSocketGateway({
   cors: {
-    origin: parseAllowedOrigins(),
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const allowed = parseAllowedOrigins();
+      callback(null, allowed.includes(origin) || allowed.includes('*'));
+    },
     credentials: true,
   },
 })

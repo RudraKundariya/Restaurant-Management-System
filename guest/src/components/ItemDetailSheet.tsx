@@ -193,7 +193,7 @@ export function ItemDetailSheet({ item, onClose, onAddToCart }: ItemDetailSheetP
         onClick={(e) => e.stopPropagation()}
       >
         {/* Scrollable content */}
-        <div className="flex-1 overflow-y-auto pb-28">
+        <div className="flex-1 overflow-y-auto overscroll-contain pb-28">
           {/* Hero photo */}
           <div className="relative h-60 w-full overflow-hidden bg-accent-soft">
             {heroUrl ? (

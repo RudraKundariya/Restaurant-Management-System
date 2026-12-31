@@ -88,8 +88,8 @@ export function WelcomeClient({ qrToken, table, restaurant, favourites }: Welcom
   }
 
   return (
-    <div className="min-h-screen bg-cream sm:flex sm:items-center sm:justify-center sm:py-8">
-      <main className="relative mx-auto flex min-h-screen w-full max-w-[430px] flex-col bg-cream sm:min-h-[820px] sm:overflow-hidden sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl">
+    <div className="min-h-dvh bg-cream sm:flex sm:items-center sm:justify-center sm:py-8">
+      <main className="relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col bg-cream sm:min-h-[820px] sm:overflow-hidden sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl">
         {/* Hero Header */}
         <div className="relative h-56 w-full overflow-hidden bg-brand">
           {/* Layered warm restaurant ambience gradient */}

@@ -163,7 +163,7 @@ export function CartDrawer({
             ) : null}
 
             {/* Cart lines */}
-            <div className="flex-1 divide-y divide-line overflow-y-auto px-5 py-2">
+            <div className="flex-1 divide-y divide-line overflow-y-auto overscroll-contain px-5 py-2">
               {items.map((line) => {
                 const imgSrc = resolveGuestAssetUrl(line.imageUrl);
                 const soldOut = line.isAvailable === false;
