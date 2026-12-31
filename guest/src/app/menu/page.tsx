@@ -5,17 +5,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CartDrawer, type RealtimeStatus } from '../../components/CartDrawer';
 import { DietIcon } from '../../components/DietIcon';
 import { ItemDetailSheet } from '../../components/ItemDetailSheet';
+import { OrdersDrawer } from '../../components/OrdersDrawer';
 import {
   addSharedCartItem,
   CartApiError,
   clearSharedCart,
+  fetchSharedCart,
   formatInr,
   getDisplayMinPrice,
-  fetchSharedCart,
   removeSharedCartItem,
   requiresCustomization,
   updateSharedCartItemQuantity,
 } from '../../lib/cart';
+import {
+  cancelGuestOrderItem,
+  fetchSessionOrders,
+  generateIdempotencyKey,
+  placeOrderFromCart,
+  type GuestOrder,
+} from '../../lib/orders';
 import { createGuestSocket } from '../../lib/realtime';
 import {
   clearGuestSession,
@@ -49,12 +57,17 @@ export default function GuestMenuPage() {
   const [vegOnly, setVegOnly] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
 
-  // Shared Cart & Item detail
+  // Shared Cart, Orders & Item detail
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartBusy, setCartBusy] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [orders, setOrders] = useState<GuestOrder[]>([]);
+  const [ordersOpen, setOrdersOpen] = useState(false);
+  const [orderBusy, setOrderBusy] = useState(false);
   const [detailItem, setDetailItem] = useState<PublicMenuItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pendingIdempotencyKeyRef = useRef<string | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const showToast = useCallback((message: string) => {
@@ -130,16 +143,20 @@ export default function GuestMenuPage() {
         const hydrated = { ...stored, ...verified };
         setSessionData(hydrated);
 
-        const [menuRes, initialCart] = await Promise.all([
+        const [menuRes, initialCart, ordersRes] = await Promise.all([
           fetch(
             `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(verified.restaurant.slug)}`,
             { cache: 'no-store' },
           ),
           fetchSharedCart(stored.sessionToken, currentDeviceId),
+          fetchSessionOrders(stored.sessionToken, currentDeviceId).catch(() => null),
         ]);
 
         if (!active) return;
         applyCartSnapshot(initialCart, true);
+        if (ordersRes) {
+          setOrders(ordersRes.orders);
+        }
 
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { categories: PublicMenuCategory[] };
@@ -204,7 +221,20 @@ export default function GuestMenuPage() {
 
     socket.on('cart.updated', (snapshot: SharedCartSnapshot) => {
       if (!active || !snapshot) return;
+      pendingIdempotencyKeyRef.current = null;
       applyCartSnapshot(snapshot);
+    });
+
+    socket.on('order.placed', (order: GuestOrder) => {
+      if (!active || !order) return;
+      setOrders((prev) => (prev.some((o) => o.id === order.id) ? prev : [...prev, order]));
+      showToast(`Order #${order.orderNo} sent to kitchen`);
+    });
+
+    socket.on('item.status', (payload: { order?: GuestOrder }) => {
+      if (!active || !payload?.order) return;
+      const updatedOrder = payload.order;
+      setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
     });
 
     socket.on('auth.error', () => {
@@ -388,6 +418,55 @@ export default function GuestMenuPage() {
     }
   }
 
+  async function handlePlaceOrder(orderNote: string): Promise<boolean> {
+    if (!sessionData || !deviceId || placingOrder) return false;
+    setPlacingOrder(true);
+    try {
+      if (!pendingIdempotencyKeyRef.current) {
+        pendingIdempotencyKeyRef.current = generateIdempotencyKey();
+      }
+      const key = pendingIdempotencyKeyRef.current;
+      const result = await placeOrderFromCart(sessionData.sessionToken, deviceId, key, orderNote);
+      pendingIdempotencyKeyRef.current = null;
+
+      setOrders((prev) =>
+        prev.some((o) => o.id === result.order.id) ? prev : [...prev, result.order],
+      );
+      cartVersionRef.current = Date.now();
+      setCart([]);
+      setOrdersOpen(true);
+      showToast(`Order #${result.order.orderNo} sent to kitchen!`);
+      return true;
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to place order');
+      }
+      return false;
+    } finally {
+      setPlacingOrder(false);
+    }
+  }
+
+  async function handleCancelOrderItem(orderItemId: string) {
+    if (!sessionData || !deviceId) return;
+    setOrderBusy(true);
+    try {
+      const { order } = await cancelGuestOrderItem(sessionData.sessionToken, deviceId, orderItemId);
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? order : o)));
+      showToast('Item cancelled');
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to cancel item');
+      }
+    } finally {
+      setOrderBusy(false);
+    }
+  }
+
   function jumpToCategory(categoryId: string) {
     setActiveCategoryId(categoryId);
     const el = sectionRefs.current[categoryId];
@@ -468,14 +547,25 @@ export default function GuestMenuPage() {
               </div>
             </div>
 
-            <div className="shrink-0 rounded-full bg-brand-soft px-3.5 py-1.5 text-right">
-              <p className="tabular-nums text-xs font-extrabold text-brand">
-                {sessionData.table.label}
-                {sessionData.session.guestCount ? ` · ${sessionData.session.guestCount}G` : ''}
-              </p>
-              <p className="text-[10px] font-medium text-brand-muted">
-                {sessionData.table.floorName}
-              </p>
+            <div className="flex shrink-0 items-center gap-2">
+              {orders.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setOrdersOpen(true)}
+                  className="h-9 rounded-full border border-line bg-surface px-3 text-xs font-extrabold text-brand hover:bg-brand-soft"
+                >
+                  Orders ({orders.length})
+                </button>
+              ) : null}
+              <div className="rounded-full bg-brand-soft px-3.5 py-1.5 text-right">
+                <p className="tabular-nums text-xs font-extrabold text-brand">
+                  {sessionData.table.label}
+                  {sessionData.session.guestCount ? ` · ${sessionData.session.guestCount}G` : ''}
+                </p>
+                <p className="text-[10px] font-medium text-brand-muted">
+                  {sessionData.table.floorName}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -774,9 +864,21 @@ export default function GuestMenuPage() {
           tableLabel={sessionData.table.label}
           realtimeStatus={realtimeStatus}
           busy={cartBusy}
+          placingOrder={placingOrder}
           onUpdateQuantity={(line, delta) => void handleUpdateQuantity(line, delta)}
           onRemoveLine={(line) => void handleRemoveLine(line)}
           onClearCart={() => void handleClearCart()}
+          onPlaceOrder={handlePlaceOrder}
+        />
+
+        {/* Session Order Rounds Drawer */}
+        <OrdersDrawer
+          open={ordersOpen}
+          orders={orders}
+          tableLabel={sessionData.table.label}
+          busy={orderBusy}
+          onClose={() => setOrdersOpen(false)}
+          onCancelItem={(id) => void handleCancelOrderItem(id)}
         />
       </main>
     </div>

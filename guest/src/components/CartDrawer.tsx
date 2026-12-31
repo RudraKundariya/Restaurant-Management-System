@@ -13,9 +13,11 @@ interface CartDrawerProps {
   tableLabel: string;
   realtimeStatus: RealtimeStatus;
   busy?: boolean;
+  placingOrder?: boolean;
   onUpdateQuantity: (line: CartItem, delta: number) => void;
   onRemoveLine: (line: CartItem) => void;
   onClearCart: () => void;
+  onPlaceOrder: (orderNote: string) => Promise<boolean>;
 }
 
 export function CartDrawer({
@@ -23,11 +25,14 @@ export function CartDrawer({
   tableLabel,
   realtimeStatus,
   busy = false,
+  placingOrder = false,
   onUpdateQuantity,
   onRemoveLine,
   onClearCart,
+  onPlaceOrder,
 }: CartDrawerProps) {
   const [open, setOpen] = useState(false);
+  const [orderNote, setOrderNote] = useState('');
   const totals = calculateCartTotals(items);
 
   useEffect(() => {
@@ -262,8 +267,17 @@ export function CartDrawer({
               })}
             </div>
 
-            {/* Footer summary */}
+            {/* Footer summary & Place Order CTA */}
             <div className="space-y-3 border-t border-line bg-surface px-5 py-4">
+              <input
+                type="text"
+                maxLength={500}
+                value={orderNote}
+                onChange={(e) => setOrderNote(e.target.value)}
+                placeholder="Order note (optional, e.g. serve starters first)"
+                className="h-10 w-full rounded-[12px] border border-line bg-cream px-3 text-xs text-ink placeholder:text-ink-muted/75 focus:border-brand focus:outline-none"
+              />
+
               <div className="flex items-center justify-between text-sm">
                 <span className="text-ink-muted">Server-priced subtotal</span>
                 <span className="tabular-nums text-base font-extrabold text-ink">
@@ -271,14 +285,24 @@ export function CartDrawer({
                 </span>
               </div>
               <p className="text-[11px] text-ink-muted">
-                Prices are calculated by the server. GST &amp; order placement arrive on Day 15.
+                Exact GST and final totals are recalculated by the server when you place the order.
               </p>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
-                className="h-12 w-full rounded-[16px] bg-brand text-sm font-bold text-white hover:bg-brand-dark"
+                disabled={busy || placingOrder || hasSoldOut}
+                onClick={async () => {
+                  const ok = await onPlaceOrder(orderNote);
+                  if (ok) {
+                    setOrderNote('');
+                    setOpen(false);
+                  }
+                }}
+                className="flex h-13 w-full items-center justify-between rounded-[16px] bg-brand px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-55"
               >
-                Continue browsing menu
+                <span>{placingOrder ? 'Sending to kitchen…' : 'Place order'}</span>
+                <span className="tabular-nums font-extrabold">
+                  {placingOrder ? '···' : formatInr(totals.subtotal)}
+                </span>
               </button>
             </div>
           </div>
