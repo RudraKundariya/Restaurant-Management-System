@@ -8,6 +8,7 @@ import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
 import { TenantGuard } from './modules/common/guards/tenant.guard';
 import { CartModule } from './modules/cart/cart.module';
+import { KitchenModule } from './modules/kitchen/kitchen.module';
 import { MenuModule } from './modules/menu/menu.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
@@ -30,6 +31,7 @@ import { PrismaModule } from './prisma/prisma.module';
     RealtimeModule,
     CartModule,
     OrdersModule,
+    KitchenModule,
   ],
   controllers: [AppController],
   providers: [

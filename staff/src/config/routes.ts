@@ -43,7 +43,7 @@ export const APP_ROUTES: AppRoute[] = [
     icon: 'kitchen',
     allowedRoles: ['OWNER', 'MANAGER', 'KITCHEN'],
     description: 'High-contrast KDS ticket board with New, Preparing, and Ready columns.',
-    targetDay: 'Day 16',
+    targetDay: 'Day 16 (Live)',
   },
   {
     path: '/cleaning',

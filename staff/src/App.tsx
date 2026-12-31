@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FloorPage } from './pages/FloorPage';
+import { KitchenPage } from './pages/KitchenPage';
 import { LoginPage } from './pages/LoginPage';
 import { MenuPage } from './pages/MenuPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
@@ -83,6 +84,8 @@ export function App() {
         <DashboardPage user={user} searchQuery={searchQuery} onNavigate={(p) => navigate(p)} />
       ) : route.path === '/floor' ? (
         <FloorPage user={user} searchQuery={searchQuery} />
+      ) : route.path === '/kitchen' ? (
+        <KitchenPage user={user} searchQuery={searchQuery} />
       ) : route.path === '/menu' ? (
         <MenuPage searchQuery={searchQuery} onSearchChange={setSearchQuery} />
       ) : (
