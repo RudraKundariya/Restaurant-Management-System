@@ -6,17 +6,23 @@ import { resolveGuestAssetUrl } from '../lib/session';
 import type { CartItem } from '../types/menu';
 import { DietIcon } from './DietIcon';
 
+export type RealtimeStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
+
 interface CartDrawerProps {
   items: CartItem[];
   tableLabel: string;
-  onUpdateQuantity: (lineKey: string, delta: number) => void;
-  onRemoveLine: (lineKey: string) => void;
+  realtimeStatus: RealtimeStatus;
+  busy?: boolean;
+  onUpdateQuantity: (line: CartItem, delta: number) => void;
+  onRemoveLine: (line: CartItem) => void;
   onClearCart: () => void;
 }
 
 export function CartDrawer({
   items,
   tableLabel,
+  realtimeStatus,
+  busy = false,
   onUpdateQuantity,
   onRemoveLine,
   onClearCart,
@@ -47,6 +53,7 @@ export function CartDrawer({
   if (totals.count === 0) return null;
 
   const previewThumbs = items.slice(0, 3);
+  const hasSoldOut = items.some((item) => item.isAvailable === false);
 
   return (
     <>
@@ -55,7 +62,7 @@ export function CartDrawer({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="pointer-events-auto flex h-[60px] w-full max-w-[398px] items-center justify-between rounded-[18px] bg-brand px-2.5 pl-2.5 text-white shadow-xl transition-transform active:scale-[0.99] hover:bg-brand-dark"
+          className="pointer-events-auto flex h-[60px] w-full max-w-[398px] items-center justify-between rounded-[18px] bg-brand px-2.5 text-white shadow-xl transition-transform hover:bg-brand-dark active:scale-[0.99]"
         >
           <span className="flex items-center gap-3">
             <span className="flex items-center">
@@ -63,7 +70,7 @@ export function CartDrawer({
                 const imgSrc = resolveGuestAssetUrl(entry.imageUrl);
                 return (
                   <span
-                    key={entry.lineKey}
+                    key={entry.id ?? entry.lineKey}
                     className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-brand bg-accent-soft text-xs font-bold text-ink ${
                       idx > 0 ? '-ml-3' : ''
                     }`}
@@ -88,7 +95,7 @@ export function CartDrawer({
         </button>
       </div>
 
-      {/* Expandable Cart Drawer */}
+      {/* Expandable Shared Cart Drawer */}
       {open ? (
         <div
           role="dialog"
@@ -105,17 +112,35 @@ export function CartDrawer({
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
               <div>
                 <h2 id="guest-cart-title" className="font-display text-xl font-bold text-ink">
-                  Your cart · {tableLabel}
+                  Shared cart · {tableLabel}
                 </h2>
-                <p className="tabular-nums text-xs text-ink-muted">
-                  {totals.count} {totals.count === 1 ? 'item' : 'items'} saved on this device
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      realtimeStatus === 'live'
+                        ? 'bg-[#1E7B34]'
+                        : realtimeStatus === 'offline'
+                          ? 'bg-[#B42318]'
+                          : 'bg-accent'
+                    }`}
+                  />
+                  <span>
+                    {realtimeStatus === 'live'
+                      ? 'Synced live with everyone at this table'
+                      : realtimeStatus === 'reconnecting'
+                        ? 'Reconnecting to live table cart…'
+                        : realtimeStatus === 'offline'
+                          ? 'Offline — changes may not sync'
+                          : 'Connecting live cart…'}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={onClearCart}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:bg-line/60 hover:text-ink"
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:bg-line/60 hover:text-ink disabled:opacity-40"
                 >
                   Clear
                 </button>
@@ -130,15 +155,30 @@ export function CartDrawer({
               </div>
             </div>
 
+            {hasSoldOut ? (
+              <div className="mx-5 mt-3 rounded-[12px] border border-accent bg-accent-soft px-3 py-2 text-xs font-medium text-ink">
+                One or more items were marked sold out. Please remove them before placing your
+                order.
+              </div>
+            ) : null}
+
             {/* Cart lines */}
             <div className="flex-1 divide-y divide-line overflow-y-auto px-5 py-2">
               {items.map((line) => {
                 const imgSrc = resolveGuestAssetUrl(line.imageUrl);
+                const soldOut = line.isAvailable === false;
                 return (
-                  <div key={line.lineKey} className="flex items-start gap-3 py-3.5">
+                  <div
+                    key={line.id ?? line.lineKey}
+                    className={`flex items-start gap-3 py-3.5 ${soldOut ? 'opacity-65' : ''}`}
+                  >
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[12px] border border-line bg-accent-soft">
                       {imgSrc ? (
-                        <img src={imgSrc} alt="" className="h-full w-full object-cover" />
+                        <img
+                          src={imgSrc}
+                          alt=""
+                          className={`h-full w-full object-cover ${soldOut ? 'grayscale' : ''}`}
+                        />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center font-display text-lg font-bold text-brand">
                           {line.name.slice(0, 1)}
@@ -154,13 +194,20 @@ export function CartDrawer({
                         </div>
                         <button
                           type="button"
-                          onClick={() => onRemoveLine(line.lineKey)}
+                          disabled={busy}
+                          onClick={() => onRemoveLine(line)}
                           aria-label={`Remove ${line.name}`}
-                          className="text-xs font-medium text-ink-muted hover:text-ink"
+                          className="text-xs font-medium text-ink-muted hover:text-ink disabled:opacity-40"
                         >
                           Remove
                         </button>
                       </div>
+
+                      {soldOut ? (
+                        <span className="mt-1 inline-block rounded-full bg-[#F1ECE6] px-2 py-0.5 text-[10px] font-extrabold text-ink-muted uppercase">
+                          Sold out
+                        </span>
+                      ) : null}
 
                       {line.variantName || line.modifiers.length > 0 ? (
                         <p className="mt-0.5 text-xs text-ink-muted">
@@ -174,6 +221,12 @@ export function CartDrawer({
                         <p className="mt-0.5 text-xs text-brand-muted italic">Note: {line.note}</p>
                       ) : null}
 
+                      {line.addedByLabel ? (
+                        <p className="mt-0.5 text-[11px] text-ink-muted/80">
+                          Added by {line.addedByLabel}
+                        </p>
+                      ) : null}
+
                       <div className="mt-2.5 flex items-center justify-between">
                         <span className="tabular-nums text-sm font-extrabold text-ink">
                           {formatInr(calculateLineTotal(line))}
@@ -182,9 +235,10 @@ export function CartDrawer({
                         <div className="flex h-8 items-center rounded-[10px] border border-line bg-surface">
                           <button
                             type="button"
+                            disabled={busy}
                             aria-label={`Decrease quantity of ${line.name}`}
-                            onClick={() => onUpdateQuantity(line.lineKey, -1)}
-                            className="flex h-full w-8 items-center justify-center text-base font-bold text-ink"
+                            onClick={() => onUpdateQuantity(line, -1)}
+                            className="flex h-full w-8 items-center justify-center text-base font-bold text-ink disabled:opacity-40"
                           >
                             −
                           </button>
@@ -194,8 +248,8 @@ export function CartDrawer({
                           <button
                             type="button"
                             aria-label={`Increase quantity of ${line.name}`}
-                            disabled={line.quantity >= 20}
-                            onClick={() => onUpdateQuantity(line.lineKey, 1)}
+                            disabled={busy || soldOut || line.quantity >= 20}
+                            onClick={() => onUpdateQuantity(line, 1)}
                             className="flex h-full w-8 items-center justify-center text-base font-bold text-ink disabled:opacity-35"
                           >
                             +
@@ -211,14 +265,13 @@ export function CartDrawer({
             {/* Footer summary */}
             <div className="space-y-3 border-t border-line bg-surface px-5 py-4">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-ink-muted">Items subtotal</span>
+                <span className="text-ink-muted">Server-priced subtotal</span>
                 <span className="tabular-nums text-base font-extrabold text-ink">
                   {formatInr(totals.subtotal)}
                 </span>
               </div>
               <p className="text-[11px] text-ink-muted">
-                Estimated total before GST &amp; charges. Shared table cart sync arrives on Day 13,
-                and order placement arrives on Day 15.
+                Prices are calculated by the server. GST &amp; order placement arrive on Day 15.
               </p>
               <button
                 type="button"

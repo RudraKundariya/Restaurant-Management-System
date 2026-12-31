@@ -24,15 +24,20 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/jwt": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/platform-socket.io": "11.2.12",
     "@nestjs/swagger": "^11.0.0",
+    "@nestjs/websockets": "11.2.12",
     "@prisma/client": "^6.5.0",
+    "@socket.io/redis-adapter": "8.3.0",
     "argon2": "^0.41.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "pdfmake": "0.2.18",
     "qrcode": "1.5.4",
+    "redis": "4.7.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "socket.io": "4.8.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

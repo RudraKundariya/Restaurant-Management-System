@@ -64,10 +64,12 @@ export interface CartModifierSelection {
 }
 
 export interface CartItem {
+  id?: string;
   lineKey: string;
   itemId: string;
   name: string;
   isVeg: boolean;
+  isAvailable?: boolean;
   imageUrl: string | null;
   variantId: string | null;
   variantName: string | null;
@@ -75,4 +77,17 @@ export interface CartItem {
   modifiers: CartModifierSelection[];
   note: string;
   quantity: number;
+  unitPrice?: number;
+  lineTotal?: number;
+  addedByLabel?: string | null;
+  updatedAt?: string;
+}
+
+export interface SharedCartSnapshot {
+  sessionId: string;
+  tableId: string;
+  count: number;
+  subtotal: number;
+  version: number;
+  items: CartItem[];
 }

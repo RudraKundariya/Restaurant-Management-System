@@ -2,41 +2,56 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CartDrawer } from '../../components/CartDrawer';
+import { CartDrawer, type RealtimeStatus } from '../../components/CartDrawer';
 import { DietIcon } from '../../components/DietIcon';
 import { ItemDetailSheet } from '../../components/ItemDetailSheet';
 import {
-  buildCartLineKey,
-  clearSessionCart,
+  addSharedCartItem,
+  CartApiError,
+  clearSharedCart,
   formatInr,
   getDisplayMinPrice,
-  loadSessionCart,
+  fetchSharedCart,
+  removeSharedCartItem,
   requiresCustomization,
-  saveSessionCart,
+  updateSharedCartItemQuantity,
 } from '../../lib/cart';
+import { createGuestSocket } from '../../lib/realtime';
 import {
   clearGuestSession,
+  getGuestDisplayLabel,
   getOrCreateDeviceId,
   getPublicApiBaseUrl,
   getStoredGuestSession,
   resolveGuestAssetUrl,
   type StoredGuestSession,
 } from '../../lib/session';
-import type { CartItem, PublicMenuCategory, PublicMenuItem } from '../../types/menu';
+import type {
+  CartItem,
+  PublicMenuCategory,
+  PublicMenuItem,
+  SharedCartSnapshot,
+} from '../../types/menu';
 
 export default function GuestMenuPage() {
   const [sessionData, setSessionData] = useState<StoredGuestSession | null>(null);
+  const [deviceId, setDeviceId] = useState<string>('');
   const [categories, setCategories] = useState<PublicMenuCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Real-time connection
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('connecting');
+  const cartVersionRef = useRef<number>(0);
 
   // Filters & navigation
   const [searchQuery, setSearchQuery] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
 
-  // Cart & Item detail
+  // Shared Cart & Item detail
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartBusy, setCartBusy] = useState(false);
   const [detailItem, setDetailItem] = useState<PublicMenuItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -47,7 +62,21 @@ export default function GuestMenuPage() {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  const applyCartSnapshot = useCallback((snapshot: SharedCartSnapshot, force = false) => {
+    if (!force && snapshot.version < cartVersionRef.current) {
+      return;
+    }
+    cartVersionRef.current = snapshot.version;
+    setCart(snapshot.items);
+  }, []);
+
+  const handleAuthExpired = useCallback(() => {
+    clearGuestSession();
+    setSessionData(null);
+    setError('Your table session expired or the QR was rotated. Please scan again.');
   }, []);
 
   useEffect(() => {
@@ -56,6 +85,7 @@ export default function GuestMenuPage() {
     };
   }, []);
 
+  // Verify session + fetch menu + initial shared cart snapshot
   useEffect(() => {
     let active = true;
 
@@ -69,21 +99,22 @@ export default function GuestMenuPage() {
         return;
       }
 
+      const currentDeviceId = getOrCreateDeviceId();
+      if (active) setDeviceId(currentDeviceId);
+
       try {
-        const deviceId = getOrCreateDeviceId();
         const res = await fetch(`${getPublicApiBaseUrl()}/sessions/me`, {
           headers: {
             Authorization: `Bearer ${stored.sessionToken}`,
-            'X-Device-Id': deviceId,
+            'X-Device-Id': currentDeviceId,
           },
           credentials: 'include',
           cache: 'no-store',
         });
 
         if (!res.ok) {
-          clearGuestSession();
           if (active) {
-            setError('Your table session expired or the QR was rotated. Please scan again.');
+            handleAuthExpired();
             setLoading(false);
           }
           return;
@@ -98,12 +129,18 @@ export default function GuestMenuPage() {
         if (!active) return;
         const hydrated = { ...stored, ...verified };
         setSessionData(hydrated);
-        setCart(loadSessionCart(verified.session.id));
 
-        const menuRes = await fetch(
-          `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(verified.restaurant.slug)}`,
-          { cache: 'no-store' },
-        );
+        const [menuRes, initialCart] = await Promise.all([
+          fetch(
+            `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(verified.restaurant.slug)}`,
+            { cache: 'no-store' },
+          ),
+          fetchSharedCart(stored.sessionToken, currentDeviceId),
+        ]);
+
+        if (!active) return;
+        applyCartSnapshot(initialCart, true);
+
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { categories: PublicMenuCategory[] };
           if (active) {
@@ -111,9 +148,13 @@ export default function GuestMenuPage() {
             setActiveCategoryId(menuJson.categories[0]?.id ?? null);
           }
         }
-      } catch {
+      } catch (err) {
         if (active) {
-          setError('Unable to verify your table session right now. Please refresh.');
+          if (err instanceof CartApiError && err.status === 401) {
+            handleAuthExpired();
+          } else {
+            setError('Unable to verify your table session right now. Please refresh.');
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -124,13 +165,58 @@ export default function GuestMenuPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyCartSnapshot, handleAuthExpired]);
 
-  // Persist cart per sessionId whenever it changes
+  // Socket.IO live sync: on connect AND every reconnect, fetch fresh snapshot first!
   useEffect(() => {
-    if (!sessionData) return;
-    saveSessionCart(sessionData.session.id, cart);
-  }, [cart, sessionData]);
+    if (!sessionData || !deviceId) return;
+
+    const socket = createGuestSocket(sessionData.sessionToken, deviceId);
+    let active = true;
+
+    async function resyncSnapshot() {
+      if (!sessionData || !active) return;
+      try {
+        const fresh = await fetchSharedCart(sessionData.sessionToken, deviceId);
+        if (active) applyCartSnapshot(fresh, true);
+      } catch (err) {
+        if (err instanceof CartApiError && err.status === 401 && active) {
+          handleAuthExpired();
+        }
+      }
+    }
+
+    socket.on('connect', () => {
+      if (!active) return;
+      setRealtimeStatus('live');
+      void resyncSnapshot();
+    });
+
+    socket.on('disconnect', () => {
+      if (!active) return;
+      setRealtimeStatus('reconnecting');
+    });
+
+    socket.on('connect_error', () => {
+      if (!active) return;
+      setRealtimeStatus('offline');
+    });
+
+    socket.on('cart.updated', (snapshot: SharedCartSnapshot) => {
+      if (!active || !snapshot) return;
+      applyCartSnapshot(snapshot);
+    });
+
+    socket.on('auth.error', () => {
+      if (!active) return;
+      handleAuthExpired();
+    });
+
+    return () => {
+      active = false;
+      socket.disconnect();
+    };
+  }, [sessionData, deviceId, applyCartSnapshot, handleAuthExpired]);
 
   // Filtered categories based on search & veg toggle
   const visibleCategories = useMemo(() => {
@@ -175,7 +261,7 @@ export default function GuestMenuPage() {
     return () => observer.disconnect();
   }, [visibleCategories]);
 
-  // Quantity map by menu item ID (for badges & inline simple steppers)
+  // Quantity & simple-line lookup map by menu item ID
   const quantityByItemId = useMemo(() => {
     const map = new Map<string, number>();
     for (const line of cart) {
@@ -184,22 +270,42 @@ export default function GuestMenuPage() {
     return map;
   }, [cart]);
 
+  const simpleLineByItemId = useMemo(() => {
+    const map = new Map<string, CartItem>();
+    for (const line of cart) {
+      if (!line.variantId && line.modifiers.length === 0 && !line.note) {
+        map.set(line.itemId, line);
+      }
+    }
+    return map;
+  }, [cart]);
+
   const handleAddToCart = useCallback(
-    (incoming: CartItem) => {
-      setCart((prev) => {
-        const existingIdx = prev.findIndex((line) => line.lineKey === incoming.lineKey);
-        if (existingIdx === -1) {
-          return [...prev, incoming];
+    async (incoming: CartItem) => {
+      if (!sessionData || !deviceId) return;
+      setCartBusy(true);
+      try {
+        const snapshot = await addSharedCartItem(sessionData.sessionToken, deviceId, {
+          menuItemId: incoming.itemId,
+          variantId: incoming.variantId,
+          modifierIds: incoming.modifiers.map((m) => m.modifierId),
+          note: incoming.note,
+          quantity: incoming.quantity,
+          addedByLabel: getGuestDisplayLabel(deviceId),
+        });
+        applyCartSnapshot(snapshot, true);
+        showToast(`Added ${incoming.quantity} × ${incoming.name}`);
+      } catch (err) {
+        if (err instanceof CartApiError && err.status === 401) {
+          handleAuthExpired();
+        } else {
+          showToast(err instanceof Error ? err.message : 'Unable to add item');
         }
-        return prev.map((line, idx) =>
-          idx === existingIdx
-            ? { ...line, quantity: Math.min(20, line.quantity + incoming.quantity) }
-            : line,
-        );
-      });
-      showToast(`Added ${incoming.quantity} × ${incoming.name}`);
+      } finally {
+        setCartBusy(false);
+      }
     },
-    [showToast],
+    [sessionData, deviceId, applyCartSnapshot, handleAuthExpired, showToast],
   );
 
   function handleQuickAdd(item: PublicMenuItem) {
@@ -209,9 +315,8 @@ export default function GuestMenuPage() {
       return;
     }
 
-    const lineKey = buildCartLineKey(item.id, null, [], '');
-    handleAddToCart({
-      lineKey,
+    void handleAddToCart({
+      lineKey: '',
       itemId: item.id,
       name: item.name,
       isVeg: item.isVeg,
@@ -225,27 +330,62 @@ export default function GuestMenuPage() {
     });
   }
 
-  function handleUpdateQuantity(lineKey: string, delta: number) {
-    setCart((prev) =>
-      prev
-        .map((line) =>
-          line.lineKey === lineKey
-            ? { ...line, quantity: Math.min(20, line.quantity + delta) }
-            : line,
-        )
-        .filter((line) => line.quantity > 0),
-    );
-  }
-
-  function handleRemoveLine(lineKey: string) {
-    setCart((prev) => prev.filter((line) => line.lineKey !== lineKey));
-  }
-
-  function handleClearCart() {
-    if (sessionData) {
-      clearSessionCart(sessionData.session.id);
+  async function handleUpdateQuantity(line: CartItem, delta: number) {
+    if (!sessionData || !deviceId || !line.id) return;
+    const nextQty = Math.min(20, Math.max(0, line.quantity + delta));
+    setCartBusy(true);
+    try {
+      const snapshot = await updateSharedCartItemQuantity(
+        sessionData.sessionToken,
+        deviceId,
+        line.id,
+        nextQty,
+      );
+      applyCartSnapshot(snapshot, true);
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to update quantity');
+      }
+    } finally {
+      setCartBusy(false);
     }
-    setCart([]);
+  }
+
+  async function handleRemoveLine(line: CartItem) {
+    if (!sessionData || !deviceId || !line.id) return;
+    setCartBusy(true);
+    try {
+      const snapshot = await removeSharedCartItem(sessionData.sessionToken, deviceId, line.id);
+      applyCartSnapshot(snapshot, true);
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to remove item');
+      }
+    } finally {
+      setCartBusy(false);
+    }
+  }
+
+  async function handleClearCart() {
+    if (!sessionData || !deviceId) return;
+    setCartBusy(true);
+    try {
+      const snapshot = await clearSharedCart(sessionData.sessionToken, deviceId);
+      applyCartSnapshot(snapshot, true);
+      showToast('Shared cart cleared');
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to clear cart');
+      }
+    } finally {
+      setCartBusy(false);
+    }
   }
 
   function jumpToCategory(categoryId: string) {
@@ -262,7 +402,7 @@ export default function GuestMenuPage() {
     return (
       <main className="mx-auto flex min-h-screen max-w-[430px] flex-col items-center justify-center bg-cream p-6 text-center">
         <div className="mb-3 h-8 w-8 animate-spin rounded-full border-3 border-brand border-t-transparent" />
-        <p className="text-sm font-medium text-ink-muted">Loading menu...</p>
+        <p className="text-sm font-medium text-ink-muted">Loading shared table menu...</p>
       </main>
     );
   }
@@ -295,14 +435,39 @@ export default function GuestMenuPage() {
       >
         {/* Sticky Top Header + Search + Veg Toggle + Category Tabs */}
         <header className="sticky top-0 z-20 border-b border-line bg-cream/95 backdrop-blur sm:rounded-t-[32px]">
-          {/* Brand + Table pill */}
           <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
             <div className="min-w-0">
               <p className="truncate text-[11px] font-bold tracking-[0.08em] text-brand uppercase">
                 {sessionData.restaurant.name}
               </p>
-              <h1 className="font-display text-[22px] leading-tight font-bold text-ink">Menu</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-[22px] leading-tight font-bold text-ink">Menu</h1>
+                <span
+                  title={
+                    realtimeStatus === 'live'
+                      ? 'Connected to live shared cart'
+                      : 'Reconnecting to live shared cart'
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-bold text-ink-muted"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      realtimeStatus === 'live'
+                        ? 'bg-[#1E7B34]'
+                        : realtimeStatus === 'offline'
+                          ? 'bg-[#B42318]'
+                          : 'bg-accent animate-pulse'
+                    }`}
+                  />
+                  {realtimeStatus === 'live'
+                    ? 'Live'
+                    : realtimeStatus === 'offline'
+                      ? 'Offline'
+                      : 'Syncing'}
+                </span>
+              </div>
             </div>
+
             <div className="shrink-0 rounded-full bg-brand-soft px-3.5 py-1.5 text-right">
               <p className="tabular-nums text-xs font-extrabold text-brand">
                 {sessionData.table.label}
@@ -435,7 +600,7 @@ export default function GuestMenuPage() {
                     const { price, hasMultiple } = getDisplayMinPrice(item);
                     const customisable = requiresCustomization(item);
                     const qtyInCart = quantityByItemId.get(item.id) ?? 0;
-                    const simpleLineKey = buildCartLineKey(item.id, null, [], '');
+                    const simpleLine = simpleLineByItemId.get(item.id);
 
                     return (
                       <article
@@ -533,27 +698,28 @@ export default function GuestMenuPage() {
                               >
                                 Sold out
                               </button>
-                            ) : !customisable && qtyInCart > 0 ? (
+                            ) : !customisable && simpleLine ? (
                               <div
                                 onClick={(e) => e.stopPropagation()}
                                 className="flex h-9 items-center rounded-[12px] bg-brand text-white"
                               >
                                 <button
                                   type="button"
+                                  disabled={cartBusy}
                                   aria-label={`Remove one ${item.name}`}
-                                  onClick={() => handleUpdateQuantity(simpleLineKey, -1)}
-                                  className="flex h-full w-8 items-center justify-center text-base font-bold"
+                                  onClick={() => void handleUpdateQuantity(simpleLine, -1)}
+                                  className="flex h-full w-8 items-center justify-center text-base font-bold disabled:opacity-40"
                                 >
                                   −
                                 </button>
                                 <span className="tabular-nums w-5 text-center text-xs font-extrabold">
-                                  {qtyInCart}
+                                  {simpleLine.quantity}
                                 </span>
                                 <button
                                   type="button"
                                   aria-label={`Add one more ${item.name}`}
-                                  disabled={qtyInCart >= 20}
-                                  onClick={() => handleUpdateQuantity(simpleLineKey, 1)}
+                                  disabled={cartBusy || simpleLine.quantity >= 20}
+                                  onClick={() => void handleUpdateQuantity(simpleLine, 1)}
                                   className="flex h-full w-8 items-center justify-center text-base font-bold disabled:opacity-40"
                                 >
                                   +
@@ -562,11 +728,12 @@ export default function GuestMenuPage() {
                             ) : (
                               <button
                                 type="button"
+                                disabled={cartBusy}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleQuickAdd(item);
                                 }}
-                                className="h-9 rounded-[12px] bg-brand-soft px-4 text-xs font-extrabold text-brand transition-colors hover:bg-brand hover:text-white"
+                                className="h-9 rounded-[12px] bg-brand-soft px-4 text-xs font-extrabold text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-50"
                               >
                                 {qtyInCart > 0 ? `ADD · ${qtyInCart}` : 'ADD'}
                               </button>
@@ -582,7 +749,7 @@ export default function GuestMenuPage() {
           )}
         </div>
 
-        {/* Transient Added Toast */}
+        {/* Transient Toast */}
         {toast ? (
           <div
             role="status"
@@ -598,16 +765,18 @@ export default function GuestMenuPage() {
         <ItemDetailSheet
           item={detailItem}
           onClose={() => setDetailItem(null)}
-          onAddToCart={handleAddToCart}
+          onAddToCart={(cartItem) => void handleAddToCart(cartItem)}
         />
 
-        {/* Floating Cart Bar + Drawer */}
+        {/* Floating Shared Cart Bar + Drawer */}
         <CartDrawer
           items={cart}
           tableLabel={sessionData.table.label}
-          onUpdateQuantity={handleUpdateQuantity}
-          onRemoveLine={handleRemoveLine}
-          onClearCart={handleClearCart}
+          realtimeStatus={realtimeStatus}
+          busy={cartBusy}
+          onUpdateQuantity={(line, delta) => void handleUpdateQuantity(line, delta)}
+          onRemoveLine={(line) => void handleRemoveLine(line)}
+          onClearCart={() => void handleClearCart()}
         />
       </main>
     </div>

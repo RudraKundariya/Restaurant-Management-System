@@ -7,7 +7,9 @@ import { AuthModule } from './modules/auth/auth.module';
 import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
 import { TenantGuard } from './modules/common/guards/tenant.guard';
+import { CartModule } from './modules/cart/cart.module';
 import { MenuModule } from './modules/menu/menu.module';
+import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SessionModule } from './modules/session/session.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -24,6 +26,8 @@ import { PrismaModule } from './prisma/prisma.module';
     TablesModule,
     MenuModule,
     SessionModule,
+    RealtimeModule,
+    CartModule,
   ],
   controllers: [AppController],
   providers: [

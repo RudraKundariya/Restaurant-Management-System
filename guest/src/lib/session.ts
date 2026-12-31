@@ -80,6 +80,40 @@ export function resolveGuestAssetUrl(url: string | null | undefined): string | n
   return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
+export function getPublicWsBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:4000').replace(
+    /\/+$/,
+    '',
+  );
+
+  if (typeof window !== 'undefined') {
+    try {
+      const parsed = new URL(configured);
+      const isLocalConfig = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      const currentHost = window.location.hostname;
+      if (
+        isLocalConfig &&
+        currentHost &&
+        currentHost !== 'localhost' &&
+        currentHost !== '127.0.0.1'
+      ) {
+        parsed.hostname = currentHost;
+        return parsed.toString().replace(/\/+$/, '');
+      }
+    } catch {
+      // fall back to configured value
+    }
+  }
+
+  return configured;
+}
+
+export function getGuestDisplayLabel(deviceId: string): string {
+  const clean = deviceId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const tag = clean.slice(-3) || '001';
+  return `Guest ${tag}`;
+}
+
 export function getOrCreateDeviceId(): string {
   try {
     const existing = localStorage.getItem(DEVICE_STORAGE_KEY);
