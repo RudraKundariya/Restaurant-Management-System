@@ -62,8 +62,8 @@ export function CartDrawer({
 
   return (
     <>
-      {/* Floating Cart Bar */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-4">
+      {/* Floating Cart Bar (sits cleanly above always-visible HelpBar) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[64px] z-30 flex justify-center px-4 pb-2.5">
         <button
           type="button"
           onClick={() => setOpen(true)}

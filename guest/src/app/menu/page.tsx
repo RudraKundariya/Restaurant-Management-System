@@ -4,8 +4,15 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CartDrawer, type RealtimeStatus } from '../../components/CartDrawer';
 import { DietIcon } from '../../components/DietIcon';
+import { HelpBar } from '../../components/HelpBar';
 import { ItemDetailSheet } from '../../components/ItemDetailSheet';
 import { OrdersDrawer } from '../../components/OrdersDrawer';
+import {
+  callWaiterAlert,
+  fetchGuestAlerts,
+  requestBillAlert,
+  type GuestAlert,
+} from '../../lib/alerts';
 import {
   addSharedCartItem,
   CartApiError,
@@ -65,6 +72,8 @@ export default function GuestMenuPage() {
   const [orders, setOrders] = useState<GuestOrder[]>([]);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [orderBusy, setOrderBusy] = useState(false);
+  const [activeAlerts, setActiveAlerts] = useState<GuestAlert[]>([]);
+  const [helpBusy, setHelpBusy] = useState<'waiter' | 'bill' | null>(null);
   const [detailItem, setDetailItem] = useState<PublicMenuItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -148,19 +157,23 @@ export default function GuestMenuPage() {
         const hydrated = { ...stored, ...verified };
         setSessionData(hydrated);
 
-        const [menuRes, initialCart, ordersRes] = await Promise.all([
+        const [menuRes, initialCart, ordersRes, alertsRes] = await Promise.all([
           fetch(
             `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(verified.restaurant.slug)}`,
             { cache: 'no-store' },
           ),
           fetchSharedCart(stored.sessionToken, currentDeviceId),
           fetchSessionOrders(stored.sessionToken, currentDeviceId).catch(() => null),
+          fetchGuestAlerts(stored.sessionToken, currentDeviceId).catch(() => null),
         ]);
 
         if (!active) return;
         applyCartSnapshot(initialCart, true);
         if (ordersRes) {
           setOrders(ordersRes.orders);
+        }
+        if (alertsRes) {
+          setActiveAlerts(alertsRes.alerts);
         }
 
         if (menuRes.ok) {
@@ -199,9 +212,10 @@ export default function GuestMenuPage() {
     async function resyncSnapshot() {
       if (!sessionData || !active) return;
       try {
-        const [freshCart, freshOrders, freshMenuRes] = await Promise.all([
+        const [freshCart, freshOrders, freshAlerts, freshMenuRes] = await Promise.all([
           fetchSharedCart(sessionData.sessionToken, deviceId),
           fetchSessionOrders(sessionData.sessionToken, deviceId).catch(() => null),
+          fetchGuestAlerts(sessionData.sessionToken, deviceId).catch(() => null),
           fetch(
             `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(sessionData.restaurant.slug)}`,
             { cache: 'no-store' },
@@ -211,6 +225,9 @@ export default function GuestMenuPage() {
         applyCartSnapshot(freshCart, true);
         if (freshOrders) {
           setOrders(freshOrders.orders);
+        }
+        if (freshAlerts) {
+          setActiveAlerts(freshAlerts.alerts);
         }
         if (freshMenuRes?.ok) {
           const menuJson = (await freshMenuRes.json()) as { categories: PublicMenuCategory[] };
@@ -312,6 +329,17 @@ export default function GuestMenuPage() {
         );
       },
     );
+
+    socket.on('alert.updated', (alert: GuestAlert) => {
+      if (!active || !alert?.id) return;
+      setActiveAlerts((prev) => {
+        if (alert.status === 'RESOLVED') {
+          return prev.filter((a) => a.id !== alert.id);
+        }
+        const exists = prev.some((a) => a.id === alert.id);
+        return exists ? prev.map((a) => (a.id === alert.id ? alert : a)) : [alert, ...prev];
+      });
+    });
 
     socket.on('auth.error', () => {
       if (!active) return;
@@ -543,6 +571,60 @@ export default function GuestMenuPage() {
     }
   }
 
+  async function handleCallWaiter() {
+    if (!sessionData || !deviceId || helpBusy) return;
+    setHelpBusy('waiter');
+    try {
+      const { alert, deduplicated } = await callWaiterAlert(sessionData.sessionToken, deviceId);
+      setActiveAlerts((prev) =>
+        prev.some((a) => a.id === alert.id)
+          ? prev.map((a) => (a.id === alert.id ? alert : a))
+          : [alert, ...prev],
+      );
+      showToast(
+        deduplicated
+          ? 'Waiter has already been notified'
+          : alert.assignedToName
+            ? `Waiter notified — ${alert.assignedToName} will be with you`
+            : 'Waiter notified — help is on the way',
+      );
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to call waiter');
+      }
+    } finally {
+      setHelpBusy(null);
+    }
+  }
+
+  async function handleRequestBill() {
+    if (!sessionData || !deviceId || helpBusy) return;
+    setHelpBusy('bill');
+    try {
+      const { alert, deduplicated } = await requestBillAlert(sessionData.sessionToken, deviceId);
+      setActiveAlerts((prev) =>
+        prev.some((a) => a.id === alert.id)
+          ? prev.map((a) => (a.id === alert.id ? alert : a))
+          : [alert, ...prev],
+      );
+      showToast(
+        deduplicated
+          ? `Bill already requested for ${sessionData.table.label}`
+          : `Bill requested for ${sessionData.table.label}`,
+      );
+    } catch (err) {
+      if (err instanceof CartApiError && err.status === 401) {
+        handleAuthExpired();
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to request bill');
+      }
+    } finally {
+      setHelpBusy(null);
+    }
+  }
+
   function jumpToCategory(categoryId: string) {
     setActiveCategoryId(categoryId);
     const el = sectionRefs.current[categoryId];
@@ -585,7 +667,7 @@ export default function GuestMenuPage() {
     <div className="min-h-dvh bg-cream sm:py-6">
       <main
         className={`relative mx-auto min-h-dvh w-full max-w-[430px] bg-cream sm:min-h-[820px] sm:rounded-[32px] sm:border sm:border-line sm:shadow-xl ${
-          cartCount > 0 ? 'pb-28' : 'pb-10'
+          cartCount > 0 ? 'pb-44' : 'pb-24'
         }`}
       >
         {/* Sticky Top Header + Search + Veg Toggle + Category Tabs */}
@@ -919,7 +1001,9 @@ export default function GuestMenuPage() {
         {toast ? (
           <div
             role="status"
-            className="pointer-events-none fixed inset-x-0 bottom-22 z-40 flex justify-center px-4"
+            className={`pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4 ${
+              cartCount > 0 ? 'bottom-36' : 'bottom-18'
+            }`}
           >
             <span className="rounded-full bg-ink px-4 py-2 text-xs font-bold text-cream shadow-lg">
               {toast}
@@ -947,15 +1031,27 @@ export default function GuestMenuPage() {
           onPlaceOrder={handlePlaceOrder}
         />
 
+        {/* Always-Visible Guest Help Bar */}
+        <HelpBar
+          activeAlerts={activeAlerts}
+          busyAction={helpBusy}
+          onCallWaiter={() => void handleCallWaiter()}
+          onRequestBill={() => void handleRequestBill()}
+        />
+
         {/* Session Order Rounds Drawer */}
         <OrdersDrawer
           open={ordersOpen}
           orders={orders}
+          activeAlerts={activeAlerts}
+          helpBusy={helpBusy}
           tableLabel={sessionData.table.label}
           realtimeStatus={realtimeStatus}
           busy={orderBusy}
           onClose={() => setOrdersOpen(false)}
           onCancelItem={(id) => void handleCancelOrderItem(id)}
+          onCallWaiter={() => void handleCallWaiter()}
+          onRequestBill={() => void handleRequestBill()}
         />
       </main>
     </div>

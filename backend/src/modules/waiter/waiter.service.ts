@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   ActorType,
@@ -13,6 +14,7 @@ import {
   TableStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AlertsService } from '../alerts/alerts.service';
 import {
   computeLineTaxPaise,
   deriveRestaurantLockKey,
@@ -50,6 +52,7 @@ export class WaiterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    @Optional() private readonly alerts?: AlertsService,
   ) {}
 
   async getTablesOverview(restaurantId: string, userId: string) {
@@ -579,6 +582,9 @@ export class WaiterService {
           currentSessionId: createdResult.sessionId,
         });
       }
+      void this.alerts
+        ?.scheduleOrderDelayCheckForNewOrder(restaurantId, serialized.id)
+        .catch(() => undefined);
     }
 
     return { order: serialized, idempotentReplay: createdResult.idempotentReplay };

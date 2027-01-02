@@ -2,19 +2,25 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { formatInr } from '../lib/cart';
+import type { GuestAlert } from '../lib/alerts';
 import type { GuestOrder, GuestOrderItem } from '../lib/orders';
 import { resolveGuestAssetUrl } from '../lib/session';
 import type { RealtimeStatus } from './CartDrawer';
 import { DietIcon } from './DietIcon';
+import { HelpBar } from './HelpBar';
 
 interface OrdersDrawerProps {
   open: boolean;
   orders: GuestOrder[];
+  activeAlerts: GuestAlert[];
+  helpBusy: 'waiter' | 'bill' | null;
   tableLabel: string;
   realtimeStatus: RealtimeStatus;
   busy?: boolean;
   onClose: () => void;
   onCancelItem: (orderItemId: string) => void;
+  onCallWaiter: () => void;
+  onRequestBill: () => void;
 }
 
 const TIMELINE_STEPS = ['Placed', 'Preparing', 'Ready', 'Served'] as const;
@@ -147,11 +153,15 @@ function stepTimestampsForItem(item: GuestOrderItem, orderPlacedAt: string): Arr
 export function OrdersDrawer({
   open,
   orders,
+  activeAlerts,
+  helpBusy,
   tableLabel,
   realtimeStatus,
   busy = false,
   onClose,
   onCancelItem,
+  onCallWaiter,
+  onRequestBill,
 }: OrdersDrawerProps) {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -554,7 +564,7 @@ export function OrdersDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-[16px] border-[1.5px] border-brand bg-surface text-sm font-bold text-brand hover:bg-brand-soft"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-brand bg-surface text-sm font-bold text-brand hover:bg-brand-soft"
           >
             <svg
               width="17"
@@ -569,6 +579,13 @@ export function OrdersDrawer({
             </svg>
             Add more items
           </button>
+          <HelpBar
+            variant="inline"
+            activeAlerts={activeAlerts}
+            busyAction={helpBusy}
+            onCallWaiter={onCallWaiter}
+            onRequestBill={onRequestBill}
+          />
         </div>
       </div>
     </div>

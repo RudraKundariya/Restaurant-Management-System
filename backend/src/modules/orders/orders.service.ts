@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -16,6 +17,7 @@ import {
 } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AlertsService } from '../alerts/alerts.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { AuthenticatedGuestSession } from '../session/interfaces/guest-session-payload.interface';
 import { PlaceOrderDto } from './dto/orders.dto';
@@ -186,6 +188,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    @Optional() private readonly alerts?: AlertsService,
   ) {}
 
   async placeOrderFromCart(
@@ -452,6 +455,9 @@ export class OrdersService {
         version: Date.now(),
         items: [],
       });
+      void this.alerts
+        ?.scheduleOrderDelayCheckForNewOrder(auth.restaurantId, serialized.id)
+        .catch(() => undefined);
     }
 
     return { order: serialized, idempotentReplay: createdResult.idempotentReplay };

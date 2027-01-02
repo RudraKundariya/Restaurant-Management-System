@@ -72,6 +72,28 @@ enum ItemStatus {
   @@map("item_status")
 }
 
+enum AlertType {
+  CALL_WAITER
+  REQUEST_BILL
+  ORDER_DELAYED
+  PAYMENT_FAILED
+  LONG_WAIT
+  UNATTENDED
+  LONG_STAY
+  HELP
+  AI_SUGGESTION
+
+  @@map("alert_type")
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+
+  @@map("alert_status")
+}
+
 // =============================================================================
 // Core Tables (Day 2 - Multi-tenant via restaurant_id)
 // =============================================================================
@@ -95,6 +117,7 @@ model Restaurant {
   cartItems      CartItem[]
   orders         Order[]
   orderItems     OrderItem[]
+  tableAlerts    TableAlert[]
   users          User[]
   staffShifts    StaffShift[]
   tableStatusLog TableStatusLog[]
@@ -126,6 +149,9 @@ model User {
   restaurant     Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   shifts         StaffShift[]
   assignedTables Table[]        @relation("AssignedWaiter")
+  assignedAlerts TableAlert[]   @relation("AlertAssignee")
+  ackedAlerts    TableAlert[]   @relation("AlertAcknowledger")
+  resolvedAlerts TableAlert[]   @relation("AlertResolver")
   refreshTokens  RefreshToken[]
 
   @@unique([restaurantId, email])
@@ -189,6 +215,7 @@ model Table {
   statusLogs     TableStatusLog[]
   sessions       TableSession[]
   orders         Order[]
+  alerts         TableAlert[]
 
   @@unique([restaurantId, label])
   @@index([restaurantId, floorId, status])
@@ -212,6 +239,7 @@ model TableSession {
   table      Table      @relation(fields: [tableId], references: [id], onDelete: Cascade)
   cartItems  CartItem[]
   orders     Order[]
+  alerts     TableAlert[]
 
   @@index([restaurantId, tableId, status])
   @@index([status, lastActivityAt])
@@ -302,10 +330,49 @@ model OrderItem {
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  alerts     TableAlert[]
 
   @@index([restaurantId, orderId])
   @@index([restaurantId, status])
   @@map("order_items")
+}
+
+// =============================================================================
+// Alerts Engine (Day 19 - SRMS-04 s4.7, open -> acknowledged -> resolved)
+// =============================================================================
+
+model TableAlert {
+  id               String      @id @default(uuid()) @db.Uuid
+  restaurantId     String      @map("restaurant_id") @db.Uuid
+  tableId          String      @map("table_id") @db.Uuid
+  sessionId        String?     @map("session_id") @db.Uuid
+  orderItemId      String?     @map("order_item_id") @db.Uuid
+  type             AlertType
+  severity         Int         @default(2) @db.SmallInt
+  message          String      @db.VarChar(300)
+  raisedBy         ActorType   @map("raised_by")
+  status           AlertStatus @default(OPEN)
+  assignedToId     String?     @map("assigned_to") @db.Uuid
+  acknowledgedById String?     @map("acknowledged_by") @db.Uuid
+  resolvedById     String?     @map("resolved_by") @db.Uuid
+  raisedAt         DateTime    @default(now()) @map("raised_at") @db.Timestamptz
+  acknowledgedAt   DateTime?   @map("acknowledged_at") @db.Timestamptz
+  resolvedAt       DateTime?   @map("resolved_at") @db.Timestamptz
+  escalated        Boolean     @default(false)
+  escalatedAt      DateTime?   @map("escalated_at") @db.Timestamptz
+
+  restaurant     Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table          Table         @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  session        TableSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  orderItem      OrderItem?    @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  assignedTo     User?         @relation("AlertAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?         @relation("AlertAcknowledger", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  resolvedBy     User?         @relation("AlertResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, status, raisedAt])
+  @@index([restaurantId, tableId, status])
+  @@index([restaurantId, type, orderItemId])
+  @@map("table_alerts")
 }
 
 model TableStatusLog {
