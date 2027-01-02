@@ -188,6 +188,24 @@ export function KitchenPage({ user, searchQuery }: KitchenPageProps) {
       });
     });
 
+    socket.on(
+      'menu.availability',
+      (payload: { itemId?: string; isAvailable?: boolean; isActive?: boolean }) => {
+        if (!active || !payload?.itemId) return;
+        if (payload.isActive === false) {
+          setMenuItems((prev) => prev.filter((m) => m.id !== payload.itemId));
+          return;
+        }
+        if (typeof payload.isAvailable === 'boolean') {
+          setMenuItems((prev) =>
+            prev.map((m) =>
+              m.id === payload.itemId ? { ...m, isAvailable: payload.isAvailable! } : m,
+            ),
+          );
+        }
+      },
+    );
+
     return () => {
       active = false;
       socket.disconnect();

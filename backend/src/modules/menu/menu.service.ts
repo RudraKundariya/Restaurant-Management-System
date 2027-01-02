@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ItemVariant, MenuItem, Modifier, ModifierGroup, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import {
   CreateMenuCategoryDto,
   ReorderCategoriesDto,
@@ -125,7 +126,24 @@ const ITEM_RELATIONS_INCLUDE = {
 
 @Injectable()
 export class MenuService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
+
+  private emitAvailabilityChange(
+    restaurantId: string,
+    item: Pick<MenuItem, 'id' | 'isAvailable' | 'isActive' | 'autoUnavailable'>,
+  ): void {
+    this.realtime.emitToRestaurantMenu(restaurantId, 'menu.availability', {
+      restaurantId,
+      itemId: item.id,
+      isAvailable: item.isAvailable,
+      isActive: item.isActive,
+      autoUnavailable: item.autoUnavailable,
+      updatedAt: new Date().toISOString(),
+    });
+  }
 
   // ===========================================================================
   // Public Guest Menu (Strictly no cost/margin fields)
@@ -243,6 +261,7 @@ export class MenuService {
       include: ITEM_RELATIONS_INCLUDE,
     });
 
+    this.emitAvailabilityChange(restaurantId, updated);
     return serializeMenuItem(updated, true);
   }
 
@@ -596,6 +615,10 @@ export class MenuService {
       });
     });
 
+    if (dto.isAvailable !== undefined || dto.isActive !== undefined) {
+      this.emitAvailabilityChange(restaurantId, updated);
+    }
+
     return serializeMenuItem(updated, true);
   }
 
@@ -607,6 +630,8 @@ export class MenuService {
       data: { isActive: false, isAvailable: false },
       include: ITEM_RELATIONS_INCLUDE,
     });
+
+    this.emitAvailabilityChange(restaurantId, updated);
 
     return {
       deactivated: true,

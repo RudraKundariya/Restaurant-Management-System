@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ItemStatus, OrderStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { serializeOrder, type SerializedOrder } from '../orders/orders.service';
+import { ORDER_INCLUDE, serializeOrder, type SerializedOrder } from '../orders/orders.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { AdvanceOrderStatus, KitchenItemStatus } from './dto/kitchen.dto';
 
@@ -47,11 +47,6 @@ function assertRoleCanSetStatus(role: UserRole, status: KitchenItemStatus): void
     });
   }
 }
-
-const ORDER_INCLUDE = {
-  items: { orderBy: { id: 'asc' as const } },
-  table: { select: { label: true } },
-};
 
 @Injectable()
 export class KitchenService {

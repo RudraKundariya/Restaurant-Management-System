@@ -62,6 +62,9 @@ export interface SerializedOrderItem {
   variantId: string | null;
   name: string;
   variantName: string | null;
+  imageUrl: string | null;
+  prepTimeMin: number | null;
+  isVeg: boolean;
   unitPrice: number;
   taxRate: number;
   quantity: number;
@@ -94,12 +97,16 @@ export interface SerializedOrder {
   items: SerializedOrderItem[];
 }
 
+type OrderItemWithMeta = OrderItem & {
+  menuItem?: { imageUrl: string | null; prepTimeMin: number; isVeg: boolean } | null;
+};
+
 type OrderWithItems = Order & {
-  items: OrderItem[];
+  items: OrderItemWithMeta[];
   table?: { label: string };
 };
 
-function serializeOrderItem(item: OrderItem): SerializedOrderItem {
+function serializeOrderItem(item: OrderItemWithMeta): SerializedOrderItem {
   const modifiers = Array.isArray(item.modifiersSnapshot)
     ? (item.modifiersSnapshot as unknown as SerializedOrderModifier[])
     : [];
@@ -110,6 +117,9 @@ function serializeOrderItem(item: OrderItem): SerializedOrderItem {
     variantId: item.variantId,
     name: item.nameSnapshot,
     variantName: item.variantNameSnapshot,
+    imageUrl: item.menuItem?.imageUrl ?? null,
+    prepTimeMin: item.menuItem?.prepTimeMin ?? null,
+    isVeg: item.menuItem?.isVeg ?? true,
     unitPrice: Number(item.unitPrice),
     taxRate: Number(item.taxRateSnapshot),
     quantity: item.quantity,
@@ -155,8 +165,19 @@ const MENU_ITEM_WITH_OPTIONS = {
   },
 };
 
-const ORDER_INCLUDE = {
-  items: { orderBy: { id: 'asc' as const } },
+export const ORDER_INCLUDE = {
+  items: {
+    orderBy: { id: 'asc' as const },
+    include: {
+      menuItem: {
+        select: {
+          imageUrl: true,
+          prepTimeMin: true,
+          isVeg: true,
+        },
+      },
+    },
+  },
   table: { select: { label: true } },
 };
 

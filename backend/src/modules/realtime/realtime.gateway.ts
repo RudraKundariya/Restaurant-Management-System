@@ -17,6 +17,10 @@ export function getRestaurantRoom(restaurantId: string): string {
   return `restaurant:${restaurantId}`;
 }
 
+export function getRestaurantMenuRoom(restaurantId: string): string {
+  return `restaurant:${restaurantId}:menu`;
+}
+
 export function getManagersRoom(restaurantId: string): string {
   return `restaurant:${restaurantId}:managers`;
 }
@@ -91,7 +95,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           auth.deviceId?.trim() || (typeof headerDevice === 'string' ? headerDevice.trim() : '');
         const session = await this.sessionService.verifyGuestSessionToken(token, deviceId);
         const room = getSessionRoom(session.sessionId);
-        await client.join(room);
+        const menuRoom = getRestaurantMenuRoom(session.restaurantId);
+        await client.join([room, menuRoom]);
         client.data.kind = 'guest';
         client.data.sessionId = session.sessionId;
         client.data.tableId = session.tableId;
@@ -101,6 +106,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           sessionId: session.sessionId,
           tableId: session.tableId,
           room,
+          rooms: [room, menuRoom],
         });
         return;
       }
@@ -115,7 +121,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         throw new Error('Invalid staff token');
       }
 
-      const rooms = [getRestaurantRoom(payload.restaurantId)];
+      const rooms = [
+        getRestaurantRoom(payload.restaurantId),
+        getRestaurantMenuRoom(payload.restaurantId),
+      ];
       if (payload.role === UserRole.OWNER || payload.role === UserRole.MANAGER) {
         rooms.push(getManagersRoom(payload.restaurantId));
       }
@@ -159,6 +168,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   emitToRestaurant(restaurantId: string, event: string, payload: unknown): void {
     if (!this.server) return;
     this.server.to(getRestaurantRoom(restaurantId)).emit(event, payload);
+  }
+
+  emitToRestaurantMenu(restaurantId: string, event: string, payload: unknown): void {
+    if (!this.server) return;
+    this.server.to(getRestaurantMenuRoom(restaurantId)).emit(event, payload);
   }
 
   emitToManagers(restaurantId: string, event: string, payload: unknown): void {

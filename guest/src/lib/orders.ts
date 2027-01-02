@@ -15,6 +15,9 @@ export interface GuestOrderItem {
   variantId: string | null;
   name: string;
   variantName: string | null;
+  imageUrl?: string | null;
+  prepTimeMin?: number | null;
+  isVeg?: boolean;
   unitPrice: number;
   taxRate: number;
   quantity: number;
@@ -22,6 +25,10 @@ export interface GuestOrderItem {
   lineTotal: number;
   status: 'PENDING' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED';
   instructions: string | null;
+  acceptedAt?: string | null;
+  preparingAt?: string | null;
+  readyAt?: string | null;
+  servedAt?: string | null;
   cancelReason: string | null;
 }
 

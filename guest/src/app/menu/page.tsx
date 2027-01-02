@@ -59,6 +59,7 @@ export default function GuestMenuPage() {
 
   // Shared Cart, Orders & Item detail
   const [cart, setCart] = useState<CartItem[]>([]);
+  const cartRef = useRef<CartItem[]>(cart);
   const [cartBusy, setCartBusy] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orders, setOrders] = useState<GuestOrder[]>([]);
@@ -91,6 +92,10 @@ export default function GuestMenuPage() {
     setSessionData(null);
     setError('Your table session expired or the QR was rotated. Please scan again.');
   }, []);
+
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
 
   useEffect(() => {
     return () => {
@@ -194,8 +199,23 @@ export default function GuestMenuPage() {
     async function resyncSnapshot() {
       if (!sessionData || !active) return;
       try {
-        const fresh = await fetchSharedCart(sessionData.sessionToken, deviceId);
-        if (active) applyCartSnapshot(fresh, true);
+        const [freshCart, freshOrders, freshMenuRes] = await Promise.all([
+          fetchSharedCart(sessionData.sessionToken, deviceId),
+          fetchSessionOrders(sessionData.sessionToken, deviceId).catch(() => null),
+          fetch(
+            `${getPublicApiBaseUrl()}/menu?restaurantSlug=${encodeURIComponent(sessionData.restaurant.slug)}`,
+            { cache: 'no-store' },
+          ).catch(() => null),
+        ]);
+        if (!active) return;
+        applyCartSnapshot(freshCart, true);
+        if (freshOrders) {
+          setOrders(freshOrders.orders);
+        }
+        if (freshMenuRes?.ok) {
+          const menuJson = (await freshMenuRes.json()) as { categories: PublicMenuCategory[] };
+          if (active) setCategories(menuJson.categories);
+        }
       } catch (err) {
         if (err instanceof CartApiError && err.status === 401 && active) {
           handleAuthExpired();
@@ -231,11 +251,67 @@ export default function GuestMenuPage() {
       showToast(`Order #${order.orderNo} sent to kitchen`);
     });
 
-    socket.on('item.status', (payload: { order?: GuestOrder }) => {
-      if (!active || !payload?.order) return;
-      const updatedOrder = payload.order;
-      setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
-    });
+    socket.on(
+      'item.status',
+      (payload: { order?: GuestOrder; orderItemId?: string; status?: string }) => {
+        if (!active || !payload?.order) return;
+        const updatedOrder = payload.order;
+        setOrders((prev) => {
+          const exists = prev.some((o) => o.id === updatedOrder.id);
+          return exists
+            ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+            : [...prev, updatedOrder];
+        });
+        if (payload.status === 'READY') {
+          showToast(`Order #${updatedOrder.orderNo} is ready!`);
+        } else if (payload.status === 'SERVED') {
+          showToast(`Order #${updatedOrder.orderNo} served`);
+        }
+      },
+    );
+
+    socket.on(
+      'menu.availability',
+      (payload: { itemId?: string; isAvailable?: boolean; isActive?: boolean }) => {
+        if (!active || !payload?.itemId) return;
+        const { itemId, isAvailable, isActive } = payload;
+
+        if (isActive === false) {
+          setCategories((prev) =>
+            prev.map((cat) => ({
+              ...cat,
+              items: cat.items.filter((it) => it.id !== itemId),
+            })),
+          );
+          setDetailItem((prev) => (prev && prev.id === itemId ? null : prev));
+          const removedMatch = cartRef.current.find((line) => line.itemId === itemId);
+          if (removedMatch) {
+            showToast(`${removedMatch.name} is no longer available`);
+          }
+          setCart((prev) =>
+            prev.map((line) => (line.itemId === itemId ? { ...line, isAvailable: false } : line)),
+          );
+          return;
+        }
+
+        if (typeof isAvailable !== 'boolean') return;
+
+        setCategories((prev) =>
+          prev.map((cat) => ({
+            ...cat,
+            items: cat.items.map((it) => (it.id === itemId ? { ...it, isAvailable } : it)),
+          })),
+        );
+        setDetailItem((prev) => (prev && prev.id === itemId ? { ...prev, isAvailable } : prev));
+        const cartMatch = cartRef.current.find((line) => line.itemId === itemId);
+        if (cartMatch && !isAvailable && cartMatch.isAvailable !== false) {
+          showToast(`${cartMatch.name} was just marked sold out`);
+        }
+        setCart((prev) =>
+          prev.map((line) => (line.itemId === itemId ? { ...line, isAvailable } : line)),
+        );
+      },
+    );
 
     socket.on('auth.error', () => {
       if (!active) return;
@@ -246,7 +322,7 @@ export default function GuestMenuPage() {
       active = false;
       socket.disconnect();
     };
-  }, [sessionData, deviceId, applyCartSnapshot, handleAuthExpired]);
+  }, [sessionData, deviceId, applyCartSnapshot, handleAuthExpired, showToast]);
 
   // Filtered categories based on search & veg toggle
   const visibleCategories = useMemo(() => {
@@ -876,6 +952,7 @@ export default function GuestMenuPage() {
           open={ordersOpen}
           orders={orders}
           tableLabel={sessionData.table.label}
+          realtimeStatus={realtimeStatus}
           busy={orderBusy}
           onClose={() => setOrdersOpen(false)}
           onCancelItem={(id) => void handleCancelOrderItem(id)}
