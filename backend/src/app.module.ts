@@ -14,6 +14,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SessionModule } from './modules/session/session.module';
 import { TablesModule } from './modules/tables/tables.module';
+import { WaiterModule } from './modules/waiter/waiter.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -32,6 +33,7 @@ import { PrismaModule } from './prisma/prisma.module';
     CartModule,
     OrdersModule,
     KitchenModule,
+    WaiterModule,
   ],
   controllers: [AppController],
   providers: [

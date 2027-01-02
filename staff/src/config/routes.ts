@@ -24,8 +24,9 @@ export const APP_ROUTES: AppRoute[] = [
     group: 'OVERVIEW',
     icon: 'floor',
     allowedRoles: ['OWNER', 'MANAGER', 'WAITER'],
-    description: 'Floor tabs, table designer canvas, seat capacity, and layout persistence.',
-    targetDay: 'Day 9 (Designer live)',
+    description:
+      'Waiter My Tables mini-map & ordering for Waiters; floor designer & QR codes for Owner/Manager.',
+    targetDay: 'Day 9 / Day 18 (Live)',
   },
   {
     path: '/orders',
@@ -33,8 +34,8 @@ export const APP_ROUTES: AppRoute[] = [
     group: 'SERVICE',
     icon: 'orders',
     allowedRoles: ['OWNER', 'MANAGER', 'WAITER'],
-    description: 'Active, settled, cancelled, and refunded orders across all tables.',
-    targetDay: 'Day 15 / Day 18',
+    description: 'Live guest and waiter orders with fast entry and one-tap Served updates.',
+    targetDay: 'Day 18 (Live)',
   },
   {
     path: '/kitchen',

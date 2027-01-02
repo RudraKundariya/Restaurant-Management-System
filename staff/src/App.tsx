@@ -9,6 +9,8 @@ import { KitchenPage } from './pages/KitchenPage';
 import { LoginPage } from './pages/LoginPage';
 import { MenuPage } from './pages/MenuPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
+import { OrdersPage } from './pages/OrdersPage';
+import { WaiterPage } from './pages/WaiterPage';
 
 function readPathname(): string {
   const path = window.location.pathname;
@@ -83,7 +85,13 @@ export function App() {
       ) : route.path === '/dashboard' ? (
         <DashboardPage user={user} searchQuery={searchQuery} onNavigate={(p) => navigate(p)} />
       ) : route.path === '/floor' ? (
-        <FloorPage user={user} searchQuery={searchQuery} />
+        user.role === 'WAITER' ? (
+          <WaiterPage user={user} searchQuery={searchQuery} />
+        ) : (
+          <FloorPage user={user} searchQuery={searchQuery} />
+        )
+      ) : route.path === '/orders' ? (
+        <OrdersPage user={user} searchQuery={searchQuery} />
       ) : route.path === '/kitchen' ? (
         <KitchenPage user={user} searchQuery={searchQuery} />
       ) : route.path === '/menu' ? (
